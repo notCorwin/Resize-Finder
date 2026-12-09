@@ -12,7 +12,7 @@ struct MainAppView: View {
                 OnboardingView(state: state)
             }
         }
-        .frame(width: 480)
+        .frame(minWidth: 460, maxWidth: .infinity, minHeight: 420, maxHeight: .infinity)
     }
 }
 
@@ -29,7 +29,8 @@ private struct OnboardingView: View {
     ]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
             // Header
             HStack(spacing: 14) {
                 AppBadgeIcon()
@@ -172,6 +173,7 @@ private struct OnboardingView: View {
             .padding(.top, 2)
         }
         .padding(22)
+        }
     }
 }
 
@@ -366,7 +368,6 @@ private struct SettingsView: View {
                 }
             }
             .formStyle(.grouped)
-            .scrollDisabled(true)
 
             Divider()
 

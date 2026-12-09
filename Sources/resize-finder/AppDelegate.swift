@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let logger: Logger
 
     private var window: NSWindow?
+    private var hasPositionedWindow = false
     private var isQuitting = false
 
     init(state: AppState, startInBackground: Bool, logger: Logger) {
@@ -59,6 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         guard !isQuitting else { return }
         logger.debug("Main window closed; switching to silent background mode.")
+        hasPositionedWindow = false
         NSApp.setActivationPolicy(.accessory)
     }
 
@@ -71,12 +73,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
 
         let window = ensureMainWindow()
+        if !hasPositionedWindow {
+            centerWindow(window)
+            hasPositionedWindow = true
+        }
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
 
     func hideToBackground() {
         window?.orderOut(nil)
+        hasPositionedWindow = false
         NSApp.setActivationPolicy(.accessory)
     }
 
@@ -91,17 +98,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
 
         let hostingController = NSHostingController(rootView: MainAppView(state: state))
-        hostingController.sizingOptions = .preferredContentSize
 
-        let win = NSWindow(contentViewController: hostingController)
+        let initialSize = state.hasCompletedOnboarding
+            ? NSSize(width: 500, height: 590)
+            : NSSize(width: 500, height: 540)
+
+        let win = NSWindow(
+            contentRect: NSRect(origin: .zero, size: initialSize),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        win.contentViewController = hostingController
         win.title = "Resize Finder"
-        win.styleMask = [.titled, .closable, .miniaturizable]
+        win.contentMinSize = NSSize(width: 460, height: 420)
         win.isReleasedWhenClosed = false
+        win.collectionBehavior = [.managed, .moveToActiveSpace]
         win.delegate = self
-        win.center()
+
+        win.setContentSize(initialSize)
+        centerWindow(win)
+        hasPositionedWindow = true
 
         self.window = win
         return win
+    }
+
+    private func centerWindow(_ win: NSWindow) {
+        let mouseLocation = NSEvent.mouseLocation
+        let targetScreen = NSScreen.screens.first(where: { NSMouseInRect(mouseLocation, $0.frame, false) })
+            ?? win.screen
+            ?? NSScreen.main
+            ?? NSScreen.screens.first
+        guard let visibleFrame = targetScreen?.visibleFrame else {
+            win.center()
+            return
+        }
+
+        let size = win.frame.size
+        let origin = NSPoint(
+            x: (visibleFrame.minX + (visibleFrame.width - size.width) / 2).rounded(),
+            y: (visibleFrame.minY + (visibleFrame.height - size.height) / 2).rounded()
+        )
+        win.setFrameOrigin(origin)
     }
 
     private func setupMainMenu() {
@@ -154,6 +193,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         mainMenu.addItem(windowMenuItem)
 
         NSApp.mainMenu = mainMenu
+        NSApp.windowsMenu = windowMenu
     }
 
     @objc private func handleHideToBackground() {
