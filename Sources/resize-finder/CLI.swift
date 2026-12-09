@@ -2,7 +2,19 @@ import Foundation
 import ResizeFinderCore
 
 enum CLIAction {
-    case run(configPath: String?, dryRun: Bool, verboseOverride: Bool, promptIfUntrusted: Bool)
+    case runApp(
+        configPath: String?,
+        startInBackground: Bool,
+        verboseOverride: Bool,
+        promptIfUntrusted: Bool,
+        resetOnboarding: Bool
+    )
+    case runHeadless(
+        configPath: String?,
+        dryRun: Bool,
+        verboseOverride: Bool,
+        promptIfUntrusted: Bool
+    )
     case printDefaultConfig
     case validateConfig(configPath: String?)
     case checkPermission(prompt: Bool)
@@ -25,11 +37,14 @@ enum CLIError: Error, LocalizedError {
 }
 
 enum CLIParser {
-    static let version = "0.1.0"
+    static let version = "0.2.0"
 
     static func parse(arguments: [String]) throws -> CLIAction {
         var configPath: String?
         var dryRun = false
+        var headless = false
+        var startInBackground = false
+        var resetOnboarding = false
         var verbose = false
         var promptIfUntrusted = true
         var printDefault = false
@@ -56,6 +71,13 @@ enum CLIParser {
                 promptPermission = true
             case "--dry-run":
                 dryRun = true
+                headless = true
+            case "--headless":
+                headless = true
+            case "--background":
+                startInBackground = true
+            case "--reset-onboarding":
+                resetOnboarding = true
             case "--no-prompt":
                 promptIfUntrusted = false
             case "-v", "--verbose":
@@ -67,6 +89,10 @@ enum CLIParser {
                 index += 1
                 configPath = arguments[index]
             default:
+                // macOS LaunchServices passes -psn_* when opening an app bundle.
+                if arg.hasPrefix("-psn_") {
+                    break
+                }
                 throw CLIError.unknownArgument(arg)
             }
             index += 1
@@ -81,25 +107,37 @@ enum CLIParser {
         if checkPermission {
             return .checkPermission(prompt: promptPermission)
         }
-        return .run(
+        if headless {
+            return .runHeadless(
+                configPath: configPath,
+                dryRun: dryRun,
+                verboseOverride: verbose,
+                promptIfUntrusted: promptIfUntrusted
+            )
+        }
+        return .runApp(
             configPath: configPath,
-            dryRun: dryRun,
+            startInBackground: startInBackground,
             verboseOverride: verbose,
-            promptIfUntrusted: promptIfUntrusted
+            promptIfUntrusted: promptIfUntrusted,
+            resetOnboarding: resetOnboarding
         )
     }
 
     static func usageText() -> String {
         """
         resize-finder \(version)
-        Lightweight macOS Accessibility agent that automatically resizes newly created Finder browser windows.
+        Native macOS app that automatically resizes newly created Finder browser windows and runs silently in the background.
 
         USAGE:
           resize-finder [OPTIONS]
 
         OPTIONS:
           -c, --config <path>       Path to JSON config file (default: ~/.config/resize-finder/config.json)
-              --dry-run             Observe Finder windows and log planned frames without resizing
+              --background          Start the app silently in background mode without opening the window
+              --reset-onboarding    Show the initial onboarding screen again on launch
+              --headless            Run as a terminal background daemon without GUI
+              --dry-run             Run in headless mode and log planned frames without resizing
               --no-prompt           Do not trigger the macOS Accessibility permission prompt on startup
           -v, --verbose             Enable verbose debug logging
               --print-default-config Print the default JSON configuration and exit

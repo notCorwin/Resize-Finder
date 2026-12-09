@@ -6,6 +6,19 @@ import ResizeFinderCore
 
 private let finderBundleIdentifier = "com.apple.finder"
 
+struct ResizeEvent: Sendable, Equatable {
+    let title: String
+    let fromFrame: CGRect
+    let toFrame: CGRect
+    let timestamp: Date
+}
+
+struct MonitorStatus: Sendable, Equatable {
+    let isTrusted: Bool
+    let isAttached: Bool
+    let finderPID: pid_t?
+}
+
 private func axObserverCallback(
     _ observer: AXObserver,
     _ element: AXUIElement,
@@ -23,10 +36,14 @@ private func axObserverCallback(
 
 @MainActor
 final class FinderWindowMonitor {
-    private let config: AppConfig
+    private var config: AppConfig
     private let dryRun: Bool
     private let promptIfUntrusted: Bool
     private let logger: Logger
+
+    var onStatusChange: ((MonitorStatus) -> Void)?
+    var onResizeEvent: ((ResizeEvent) -> Void)?
+    var onScreensChange: (() -> Void)?
 
     private var finderPID: pid_t?
     private var finderAppElement: AXUIElement?
@@ -47,9 +64,26 @@ final class FinderWindowMonitor {
         self.logger = logger
     }
 
+    var currentStatus: MonitorStatus {
+        MonitorStatus(
+            isTrusted: AXHelper.isTrusted(prompt: false),
+            isAttached: observer != nil,
+            finderPID: finderPID
+        )
+    }
+
+    func updateConfig(_ newConfig: AppConfig) {
+        self.config = newConfig
+        logger.debug(
+            "Updated monitor config (enabled=\(newConfig.enabled), sizing=\(newConfig.sizing.mode.rawValue), placement=\(newConfig.placement.mode.rawValue))."
+        )
+    }
+
     func start() {
         guard !isStopped else { return }
-        logger.info("Starting Finder window monitor (dryRun=\(dryRun), sizing=\(config.sizing.mode.rawValue), placement=\(config.placement.mode.rawValue))")
+        logger.info(
+            "Starting Finder window monitor (enabled=\(config.enabled), dryRun=\(dryRun), sizing=\(config.sizing.mode.rawValue), placement=\(config.placement.mode.rawValue))"
+        )
         registerWorkspaceObservers()
         ensureTrustedAndAttach()
     }
@@ -73,6 +107,47 @@ final class FinderWindowMonitor {
         }
         workspaceObservers.removeAll()
         logger.info("Stopped Finder window monitor.")
+    }
+
+    func requestAccessibilityPermission(openSettings: Bool = false) {
+        hasPromptedForPermission = true
+        _ = AXHelper.isTrusted(prompt: true)
+        if openSettings {
+            Self.openAccessibilitySettings()
+        }
+        ensureTrustedAndAttach()
+    }
+
+    static func openAccessibilitySettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    func captureFrontmostBrowserWindow() -> (title: String, size: CGSize)? {
+        guard AXHelper.isTrusted(prompt: false) else { return nil }
+        guard let finder = NSRunningApplication.runningApplications(
+            withBundleIdentifier: finderBundleIdentifier
+        ).first else {
+            return nil
+        }
+
+        let appElement = finderAppElement ?? AXUIElementCreateApplication(finder.processIdentifier)
+        let windows = AXHelper.elementArrayAttribute(kAXWindowsAttribute, of: appElement)
+        for window in windows {
+            let snapshot = AXHelper.snapshot(of: window)
+            if WindowClassifier.classify(snapshot, config: config.filtering).isBrowserWindow,
+               let frame = snapshot.frame
+            {
+                let title = (snapshot.title?.isEmpty == false) ? snapshot.title! : "Finder"
+                return (title, frame.size)
+            }
+        }
+        return nil
+    }
+
+    private func notifyStatus() {
+        onStatusChange?(currentStatus)
     }
 
     private func registerWorkspaceObservers() {
@@ -117,6 +192,7 @@ final class FinderWindowMonitor {
                 guard let self else { return }
                 let screens = AXHelper.currentScreenDescriptors()
                 self.logger.debug("Display configuration changed: \(screens.count) display(s) detected.")
+                self.onScreensChange?()
             }
         }
 
@@ -131,6 +207,7 @@ final class FinderWindowMonitor {
             permissionTimer = nil
             didLogMissingPermission = false
             attachToRunningFinder(attempt: 0)
+            notifyStatus()
             return
         }
 
@@ -146,6 +223,8 @@ final class FinderWindowMonitor {
                 "Accessibility permission is not granted yet. Click 'Open System Settings' in the prompt (or go to System Settings -> Privacy & Security -> Accessibility) and toggle ResizeFinder ON. Polling every \(config.timing.permissionPollIntervalSec)s..."
             )
         }
+
+        notifyStatus()
 
         if permissionTimer == nil {
             let interval = config.timing.permissionPollIntervalSec
@@ -199,6 +278,7 @@ final class FinderWindowMonitor {
             return
         }
         if finderPID == pid && observer != nil {
+            notifyStatus()
             return
         }
 
@@ -250,6 +330,7 @@ final class FinderWindowMonitor {
 
         recordPreExistingWindows(from: appElement)
         logger.info("Attached AXObserver to Finder (pid=\(pid)); tracking \(handledWindows.count) pre-existing window(s).")
+        notifyStatus()
     }
 
     private func detachObserver() {
@@ -267,6 +348,7 @@ final class FinderWindowMonitor {
         finderAppElement = nil
         finderPID = nil
         handledWindows.removeAll()
+        notifyStatus()
     }
 
     private func recordPreExistingWindows(from appElement: AXUIElement) {
@@ -309,6 +391,12 @@ final class FinderWindowMonitor {
         let identityKey = AXHelper.windowIdentityKey(of: window)
         if handledWindows.contains(identityKey) {
             logger.debug("Skipping already-handled window key=\(identityKey).")
+            return
+        }
+
+        guard config.enabled else {
+            handledWindows.insert(identityKey)
+            logger.debug("Monitor is paused; skipping newly created window.")
             return
         }
 
@@ -356,7 +444,7 @@ final class FinderWindowMonitor {
                 config: config
             )
 
-            let title = snapshot.title ?? "<untitled>"
+            let title = (snapshot.title?.isEmpty == false) ? snapshot.title! : "Finder"
             if dryRun {
                 logger.info(
                     "[DRY-RUN] Would resize '\(title)' from \(formatRect(currentFrame)) to \(formatRect(targetFrame))"
@@ -365,6 +453,14 @@ final class FinderWindowMonitor {
                 let ok = AXHelper.applyFrame(targetFrame, to: window)
                 if ok {
                     logger.info("Resized '\(title)' from \(formatRect(currentFrame)) -> \(formatRect(targetFrame))")
+                    onResizeEvent?(
+                        ResizeEvent(
+                            title: title,
+                            fromFrame: currentFrame,
+                            toFrame: targetFrame,
+                            timestamp: Date()
+                        )
+                    )
                 } else {
                     logger.warn("Attempted to resize '\(title)' -> \(formatRect(targetFrame)), but AX reported an error.")
                 }
@@ -374,7 +470,6 @@ final class FinderWindowMonitor {
 
     private func shouldRetry(snapshot: WindowSnapshot, reason: String, attempt: Int) -> Bool {
         guard attempt < config.timing.retryCount else { return false }
-        // Retry if Finder has not finished populating AX attributes/children yet.
         if snapshot.role == nil || snapshot.subrole == nil {
             return true
         }

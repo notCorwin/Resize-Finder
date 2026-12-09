@@ -61,6 +61,24 @@ struct ConfigTests {
             _ = try AppConfig.decode(from: Data(json.utf8))
         }
     }
+
+    @Test("Config save and load round-trip on disk")
+    func saveAndLoadRoundTrip() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("resize-finder-tests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let configURL = tempDir.appendingPathComponent("config.json")
+        var config = AppConfig.default
+        config.enabled = false
+        config.sizing.mode = .ratio
+        config.sizing.widthRatio = 0.7
+        config.placement.mode = .center
+
+        try config.save(to: configURL)
+        let reloaded = try AppConfig.load(from: configURL)
+        #expect(reloaded == config)
+    }
 }
 
 @Suite("Geometry Tests")

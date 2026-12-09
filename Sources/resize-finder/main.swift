@@ -2,21 +2,21 @@ import AppKit
 import Foundation
 import ResizeFinderCore
 
-private func loadConfig(explicitPath: String?) throws -> (config: AppConfig, sourceDescription: String) {
+private func resolveConfig(explicitPath: String?) throws -> (config: AppConfig, url: URL, sourceDescription: String) {
     if let explicitPath {
         let expanded = (explicitPath as NSString).expandingTildeInPath
         let url = URL(fileURLWithPath: expanded)
         let config = try AppConfig.load(from: url)
-        return (config, url.path)
+        return (config, url, url.path)
     }
 
     let defaultURL = AppConfig.defaultConfigURL
     if FileManager.default.fileExists(atPath: defaultURL.path) {
         let config = try AppConfig.load(from: defaultURL)
-        return (config, defaultURL.path)
+        return (config, defaultURL, defaultURL.path)
     }
 
-    return (.default, "built-in defaults (no file at \(defaultURL.path))")
+    return (.default, defaultURL, "built-in defaults (no file at \(defaultURL.path))")
 }
 
 private func runMain() -> Int32 {
@@ -48,8 +48,8 @@ private func runMain() -> Int32 {
 
     case .validateConfig(let configPath):
         do {
-            let (_, source) = try loadConfig(explicitPath: configPath)
-            print("Configuration valid (\(source)).")
+            let loaded = try resolveConfig(explicitPath: configPath)
+            print("Configuration valid (\(loaded.sourceDescription)).")
             return 0
         } catch {
             fputs("Configuration invalid: \(error.localizedDescription)\n", stderr)
@@ -66,10 +66,10 @@ private func runMain() -> Int32 {
             return 2
         }
 
-    case .run(let configPath, let dryRun, let verboseOverride, let promptIfUntrusted):
-        let loaded: (config: AppConfig, sourceDescription: String)
+    case .runHeadless(let configPath, let dryRun, let verboseOverride, let promptIfUntrusted):
+        let loaded: (config: AppConfig, url: URL, sourceDescription: String)
         do {
-            loaded = try loadConfig(explicitPath: configPath)
+            loaded = try resolveConfig(explicitPath: configPath)
         } catch {
             fputs("Error loading configuration: \(error.localizedDescription)\n", stderr)
             return 1
@@ -118,6 +118,54 @@ private func runMain() -> Int32 {
 
             sigintSource.cancel()
             sigtermSource.cancel()
+            return 0
+        }
+
+    case .runApp(let configPath, let startInBackground, let verboseOverride, let promptIfUntrusted, let resetOnboarding):
+        if resetOnboarding {
+            UserDefaults.standard.removeObject(forKey: "com.resizefinder.hasCompletedOnboarding")
+        }
+
+        let loaded: (config: AppConfig, url: URL, sourceDescription: String)
+        do {
+            loaded = try resolveConfig(explicitPath: configPath)
+        } catch {
+            // In GUI mode, fall back cleanly to defaults if user's config file is corrupted.
+            fputs("Warning: Failed to load config (\(error.localizedDescription)); using defaults.\n", stderr)
+            loaded = (.default, AppConfig.defaultConfigURL, "built-in defaults (fallback)")
+        }
+
+        var config = loaded.config
+        if verboseOverride {
+            config.logging.verbose = true
+        }
+
+        let logger = Logger(verbose: config.logging.verbose)
+        logger.info("Starting Resize Finder app (config: \(loaded.sourceDescription))")
+
+        return MainActor.assumeIsolated {
+            let app = NSApplication.shared
+            let monitor = FinderWindowMonitor(
+                config: config,
+                dryRun: false,
+                promptIfUntrusted: promptIfUntrusted,
+                logger: logger
+            )
+            let state = AppState(
+                config: config,
+                configURL: loaded.url,
+                monitor: monitor,
+                logger: logger
+            )
+            let delegate = AppDelegate(
+                state: state,
+                startInBackground: startInBackground,
+                logger: logger
+            )
+            app.delegate = delegate
+            withExtendedLifetime(delegate) {
+                app.run()
+            }
             return 0
         }
     }

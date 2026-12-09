@@ -208,6 +208,7 @@ public enum ConfigError: Error, LocalizedError, Equatable {
 }
 
 public struct AppConfig: Codable, Sendable, Equatable {
+    public var enabled: Bool
     public var sizing: SizingConfig
     public var placement: PlacementConfig
     public var timing: TimingConfig
@@ -215,6 +216,7 @@ public struct AppConfig: Codable, Sendable, Equatable {
     public var logging: LoggingConfig
 
     public static let `default` = AppConfig(
+        enabled: true,
         sizing: .default,
         placement: .default,
         timing: .default,
@@ -230,12 +232,14 @@ public struct AppConfig: Codable, Sendable, Equatable {
     }
 
     public init(
+        enabled: Bool = true,
         sizing: SizingConfig = .default,
         placement: PlacementConfig = .default,
         timing: TimingConfig = .default,
         filtering: FilteringConfig = .default,
         logging: LoggingConfig = .default
     ) {
+        self.enabled = enabled
         self.sizing = sizing
         self.placement = placement
         self.timing = timing
@@ -245,6 +249,7 @@ public struct AppConfig: Codable, Sendable, Equatable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
         self.sizing = try container.decodeIfPresent(SizingConfig.self, forKey: .sizing) ?? .default
         self.placement = try container.decodeIfPresent(PlacementConfig.self, forKey: .placement) ?? .default
         self.timing = try container.decodeIfPresent(TimingConfig.self, forKey: .timing) ?? .default
@@ -286,6 +291,14 @@ public struct AppConfig: Codable, Sendable, Equatable {
     public static func load(from url: URL) throws -> AppConfig {
         let data = try Data(contentsOf: url)
         return try decode(from: data)
+    }
+
+    public func save(to url: URL) throws {
+        try validate()
+        let directory = url.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let json = try encodedJSON() + "\n"
+        try Data(json.utf8).write(to: url, options: .atomic)
     }
 
     public func encodedJSON() throws -> String {
