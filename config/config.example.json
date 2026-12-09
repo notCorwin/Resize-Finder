@@ -1,0 +1,51 @@
+{
+  "filtering": {
+    "excludedExactTitles": [
+      "拷贝",
+      "Copy",
+      "正在拷贝",
+      "Copying",
+      "连接服务器",
+      "Connect to Server",
+      "关于访达",
+      "About Finder",
+      "活动",
+      "Activity"
+    ],
+    "excludedTitleSuffixes": [
+      "简介",
+      "Info",
+      "设置",
+      "Settings",
+      "偏好设置",
+      "Preferences",
+      "显示选项",
+      "Show View Options"
+    ],
+    "requireSplitGroup": true
+  },
+  "logging": {
+    "verbose": false
+  },
+  "placement": {
+    "cascadeOffsetX": 28,
+    "cascadeOffsetY": 28,
+    "mode": "cascade",
+    "screenMargin": 24
+  },
+  "sizing": {
+    "height": 820,
+    "heightRatio": 0.8,
+    "minHeight": 420,
+    "minWidth": 640,
+    "mode": "fixed",
+    "width": 1280,
+    "widthRatio": 0.75
+  },
+  "timing": {
+    "permissionPollIntervalSec": 3.0,
+    "retryCount": 2,
+    "retryIntervalMs": 40,
+    "settleDelayMs": 25
+  }
+}
