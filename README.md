@@ -63,6 +63,14 @@ sh scripts/build-app.sh
 
 ## 安装与使用
 
+### 方式一：直接下载（推荐）
+
+前往 [GitHub Releases](https://github.com/notCorwin/resize-finder/releases/latest) 下载最新的通用版本压缩包（支持 Apple Silicon 与 Intel Mac），解压后将 `ResizeFinder.app` 移入 `/Applications` 并打开。
+
+> 首次打开若系统提示未公证 / 无法验证开发者，可在终端执行 `xattr -cr /Applications/ResizeFinder.app` 后重新打开。
+
+### 方式二：从源码编译安装
+
 ```bash
 # 编译并安装到 /Applications/ResizeFinder.app，自动打开引导页
 sh scripts/install.sh

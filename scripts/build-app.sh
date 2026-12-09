@@ -9,10 +9,33 @@ APP_DIR="$DIST_DIR/$APP_NAME"
 BIN_NAME="resize-finder"
 
 echo "Building release binary..."
-swift build --package-path "$ROOT_DIR" -c release
+mkdir -p "$DIST_DIR"
+if [ -n "${BUILD_ARCHS:-}" ]; then
+    BUILT_BINS=()
+    for arch in $BUILD_ARCHS; do
+        echo "  Building arch: $arch..."
+        swift build --package-path "$ROOT_DIR" -c release --arch "$arch"
+        ARCH_BIN_DIR="$(swift build --package-path "$ROOT_DIR" -c release --arch "$arch" --show-bin-path)"
+        ARCH_BIN="$ARCH_BIN_DIR/$BIN_NAME"
+        if [ ! -x "$ARCH_BIN" ]; then
+            echo "Error: expected binary at $ARCH_BIN" >&2
+            exit 1
+        fi
+        BUILT_BINS+=("$ARCH_BIN")
+    done
 
-BIN_DIR="$(swift build --package-path "$ROOT_DIR" -c release --show-bin-path)"
-BUILT_BIN="$BIN_DIR/$BIN_NAME"
+    if [ "${#BUILT_BINS[@]}" -eq 1 ]; then
+        BUILT_BIN="${BUILT_BINS[0]}"
+    else
+        BUILT_BIN="$DIST_DIR/${BIN_NAME}-universal"
+        echo "Combining architectures into universal binary..."
+        lipo -create "${BUILT_BINS[@]}" -output "$BUILT_BIN"
+    fi
+else
+    swift build --package-path "$ROOT_DIR" -c release
+    BIN_DIR="$(swift build --package-path "$ROOT_DIR" -c release --show-bin-path)"
+    BUILT_BIN="$BIN_DIR/$BIN_NAME"
+fi
 
 if [ ! -x "$BUILT_BIN" ]; then
     echo "Error: expected binary at $BUILT_BIN" >&2
@@ -25,6 +48,9 @@ mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 
 cp "$BUILT_BIN" "$APP_DIR/Contents/MacOS/$BIN_NAME"
 chmod +x "$APP_DIR/Contents/MacOS/$BIN_NAME"
+if [ "$BUILT_BIN" = "$DIST_DIR/${BIN_NAME}-universal" ]; then
+    rm -f "$BUILT_BIN"
+fi
 
 if command -v iconutil >/dev/null 2>&1 && [ -f "$ROOT_DIR/scripts/generate-icon.swift" ]; then
     ICONSET_DIR="$DIST_DIR/AppIcon.iconset"
@@ -57,9 +83,9 @@ cat > "$APP_DIR/Contents/Info.plist" <<EOF
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.2.0</string>
+    <string>1.0.0</string>
     <key>CFBundleVersion</key>
-    <string>2</string>
+    <string>3</string>
     <key>LSMinimumSystemVersion</key>
     <string>13.0</string>
     <key>LSUIElement</key>
