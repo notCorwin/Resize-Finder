@@ -25,6 +25,7 @@ private func axObserverCallback(
 final class FinderWindowMonitor {
     private let config: AppConfig
     private let dryRun: Bool
+    private let promptIfUntrusted: Bool
     private let logger: Logger
 
     private var finderPID: pid_t?
@@ -36,11 +37,13 @@ final class FinderWindowMonitor {
     private var attachRetryWorkItem: DispatchWorkItem?
     private var workspaceObservers: [NSObjectProtocol] = []
     private var didLogMissingPermission = false
+    private var hasPromptedForPermission = false
     private var isStopped = false
 
-    init(config: AppConfig, dryRun: Bool, logger: Logger) {
+    init(config: AppConfig, dryRun: Bool, promptIfUntrusted: Bool = true, logger: Logger) {
         self.config = config
         self.dryRun = dryRun
+        self.promptIfUntrusted = promptIfUntrusted
         self.logger = logger
     }
 
@@ -131,10 +134,16 @@ final class FinderWindowMonitor {
             return
         }
 
+        if promptIfUntrusted && !hasPromptedForPermission {
+            hasPromptedForPermission = true
+            logger.info("Requesting Accessibility permission via macOS system prompt...")
+            _ = AXHelper.isTrusted(prompt: true)
+        }
+
         if !didLogMissingPermission {
             didLogMissingPermission = true
             logger.warn(
-                "Accessibility permission is not granted yet. Enable this binary/app in System Settings -> Privacy & Security -> Accessibility. Polling every \(config.timing.permissionPollIntervalSec)s..."
+                "Accessibility permission is not granted yet. Click 'Open System Settings' in the prompt (or go to System Settings -> Privacy & Security -> Accessibility) and toggle ResizeFinder ON. Polling every \(config.timing.permissionPollIntervalSec)s..."
             )
         }
 

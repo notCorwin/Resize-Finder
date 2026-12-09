@@ -127,8 +127,8 @@ swift test
 3. 生成并加载 `~/Library/LaunchAgents/com.resizefinder.agent.plist`
 
 随后只需一次性授权：
-- 打开 **系统设置 → 隐私与安全性 → 辅助功能**
-- 点击 `+` 添加 `~/Library/Application Support/ResizeFinder/ResizeFinder.app` 并开启开关
+- 代理启动时会自动向 macOS 主动申请辅助功能权限，系统会弹出提示并自动把 `ResizeFinder` 加入列表
+- 直接点击弹窗里的 **「打开系统设置」**，在 **隐私与安全性 → 辅助功能** 中将 `ResizeFinder` 开关打开即可（无需手动找 `.app` 文件，开启后几秒内自动生效）
 
 日志位置：
 - `~/Library/Logs/ResizeFinder/resize-finder.log`

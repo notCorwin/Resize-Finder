@@ -66,7 +66,7 @@ private func runMain() -> Int32 {
             return 2
         }
 
-    case .run(let configPath, let dryRun, let verboseOverride):
+    case .run(let configPath, let dryRun, let verboseOverride, let promptIfUntrusted):
         let loaded: (config: AppConfig, sourceDescription: String)
         do {
             loaded = try loadConfig(explicitPath: configPath)
@@ -87,7 +87,12 @@ private func runMain() -> Int32 {
             let app = NSApplication.shared
             app.setActivationPolicy(.prohibited)
 
-            let monitor = FinderWindowMonitor(config: config, dryRun: dryRun, logger: logger)
+            let monitor = FinderWindowMonitor(
+                config: config,
+                dryRun: dryRun,
+                promptIfUntrusted: promptIfUntrusted,
+                logger: logger
+            )
 
             signal(SIGINT, SIG_IGN)
             signal(SIGTERM, SIG_IGN)

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 APP_NAME="ResizeFinder.app"
 BUNDLE_ID="com.resizefinder.agent"
 DIST_DIR="$ROOT_DIR/dist"
@@ -14,7 +14,7 @@ swift build --package-path "$ROOT_DIR" -c release
 BIN_DIR="$(swift build --package-path "$ROOT_DIR" -c release --show-bin-path)"
 BUILT_BIN="$BIN_DIR/$BIN_NAME"
 
-if [[ ! -x "$BUILT_BIN" ]]; then
+if [ ! -x "$BUILT_BIN" ]; then
     echo "Error: expected binary at $BUILT_BIN" >&2
     exit 1
 fi

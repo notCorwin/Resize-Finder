@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 LABEL="com.resizefinder.agent"
 INSTALL_ROOT="$HOME/Library/Application Support/ResizeFinder"
 INSTALLED_APP="$INSTALL_ROOT/ResizeFinder.app"
@@ -22,7 +22,7 @@ echo "Installing ResizeFinder.app to $INSTALLED_APP..."
 rm -rf "$INSTALLED_APP"
 cp -R "$ROOT_DIR/dist/ResizeFinder.app" "$INSTALLED_APP"
 
-if [[ ! -f "$CONFIG_PATH" ]]; then
+if [ ! -f "$CONFIG_PATH" ]; then
     echo "Creating default config at $CONFIG_PATH..."
     cp "$ROOT_DIR/config/config.example.json" "$CONFIG_PATH"
 else
@@ -59,10 +59,10 @@ cat <<EOF
 Installation complete!
 
 Next step (one-time):
-  1. Open System Settings -> Privacy & Security -> Accessibility
-  2. Click '+' and add:
-       $INSTALLED_APP
-  3. Toggle it ON. The agent polls automatically and will attach to Finder within seconds.
+  1. macOS will automatically show an Accessibility prompt for ResizeFinder
+     and register it in System Settings -> Privacy & Security -> Accessibility.
+  2. Click 'Open System Settings' in the prompt and toggle ResizeFinder ON.
+     (No need to browse for the .app; the agent attaches automatically once enabled.)
 
 Useful paths:
   Config: $CONFIG_PATH

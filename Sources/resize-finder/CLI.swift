@@ -2,7 +2,7 @@ import Foundation
 import ResizeFinderCore
 
 enum CLIAction {
-    case run(configPath: String?, dryRun: Bool, verboseOverride: Bool)
+    case run(configPath: String?, dryRun: Bool, verboseOverride: Bool, promptIfUntrusted: Bool)
     case printDefaultConfig
     case validateConfig(configPath: String?)
     case checkPermission(prompt: Bool)
@@ -31,6 +31,7 @@ enum CLIParser {
         var configPath: String?
         var dryRun = false
         var verbose = false
+        var promptIfUntrusted = true
         var printDefault = false
         var validateConfig = false
         var checkPermission = false
@@ -55,6 +56,8 @@ enum CLIParser {
                 promptPermission = true
             case "--dry-run":
                 dryRun = true
+            case "--no-prompt":
+                promptIfUntrusted = false
             case "-v", "--verbose":
                 verbose = true
             case "-c", "--config":
@@ -78,7 +81,12 @@ enum CLIParser {
         if checkPermission {
             return .checkPermission(prompt: promptPermission)
         }
-        return .run(configPath: configPath, dryRun: dryRun, verboseOverride: verbose)
+        return .run(
+            configPath: configPath,
+            dryRun: dryRun,
+            verboseOverride: verbose,
+            promptIfUntrusted: promptIfUntrusted
+        )
     }
 
     static func usageText() -> String {
@@ -92,6 +100,7 @@ enum CLIParser {
         OPTIONS:
           -c, --config <path>       Path to JSON config file (default: ~/.config/resize-finder/config.json)
               --dry-run             Observe Finder windows and log planned frames without resizing
+              --no-prompt           Do not trigger the macOS Accessibility permission prompt on startup
           -v, --verbose             Enable verbose debug logging
               --print-default-config Print the default JSON configuration and exit
               --validate-config     Validate the config file and exit
