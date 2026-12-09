@@ -59,6 +59,8 @@ swift test
 sh scripts/build-app.sh
 ```
 
+> **签名与辅助功能权限保留**：`build-app.sh` 会自动优先使用钥匙串中已有的 `Developer ID Application` / `Apple Development` / `ResizeFinder Local Signing` 证书签名（也支持通过 `CODESIGN_IDENTITY="..."` 指定）。使用稳定证书签名后，重复编译覆盖安装时 macOS 会自动保留已授予的辅助功能权限，无需删除重加。若无证书回退为 ad-hoc 签名，`install.sh` 也会自动清理旧的失效 TCC 条目。
+
 ## 安装与使用
 
 ```bash
