@@ -100,18 +100,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let hostingController = NSHostingController(rootView: MainAppView(state: state))
 
         let initialSize = state.hasCompletedOnboarding
-            ? NSSize(width: 500, height: 590)
-            : NSSize(width: 500, height: 540)
+            ? NSSize(width: 540, height: 675)
+            : NSSize(width: 540, height: 660)
 
         let win = NSWindow(
             contentRect: NSRect(origin: .zero, size: initialSize),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
         win.contentViewController = hostingController
         win.title = "Resize Finder"
-        win.contentMinSize = NSSize(width: 460, height: 420)
+        win.titleVisibility = .hidden
+        win.titlebarAppearsTransparent = true
+        win.isMovableByWindowBackground = true
+        win.contentMinSize = NSSize(width: 500, height: 520)
         win.isReleasedWhenClosed = false
         win.collectionBehavior = [.managed, .moveToActiveSpace]
         win.delegate = self
