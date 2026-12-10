@@ -143,6 +143,60 @@ public enum WindowFramePlanner {
         }
     }
 
+    /// Computes the clamped target size for an Open/Save file dialog on `screen`.
+    public static func targetSizeForFileDialog(on screen: ScreenDescriptor, config: AppConfig) -> CGSize {
+        if config.fileDialogs.useSameSizeAsFinder {
+            return targetSize(on: screen, config: config)
+        }
+
+        let visible = screen.visibleFrame
+        let margin = CGFloat(config.placement.screenMargin)
+
+        let maxUsableWidth = max(1, visible.width - margin * 2)
+        let maxUsableHeight = max(1, visible.height - margin * 2)
+
+        let minWidth = min(CGFloat(config.sizing.minWidth), maxUsableWidth)
+        let minHeight = min(CGFloat(config.sizing.minHeight), maxUsableHeight)
+
+        let finalWidth = clamp(CGFloat(config.fileDialogs.width), min: minWidth, max: maxUsableWidth).rounded()
+        let finalHeight = clamp(CGFloat(config.fileDialogs.height), min: minHeight, max: maxUsableHeight).rounded()
+        return CGSize(width: finalWidth, height: finalHeight)
+    }
+
+    /// Computes the target Quartz frame for a newly opened Open/Save file dialog.
+    /// For attached sheets (`isSheet == true`), preserves the sheet's origin and only clamps size
+    /// to avoid overflowing below the screen's visible bottom edge.
+    public static func targetFrameForFileDialog(
+        for currentFrame: CGRect,
+        isSheet: Bool,
+        on screen: ScreenDescriptor,
+        config: AppConfig
+    ) -> CGRect {
+        var size = targetSizeForFileDialog(on: screen, config: config)
+        let visible = screen.visibleFrame
+        let margin = CGFloat(config.placement.screenMargin)
+
+        if isSheet {
+            let remainingHeight = visible.maxY - margin - currentFrame.origin.y
+            if remainingHeight > 0 {
+                let minSheetHeight = min(CGFloat(config.sizing.minHeight), remainingHeight)
+                size.height = clamp(size.height, min: minSheetHeight, max: remainingHeight).rounded()
+            }
+            return CGRect(origin: currentFrame.origin, size: size)
+        }
+
+        let usableMinX = visible.minX + min(margin, max(0, (visible.width - size.width) / 2))
+        let usableMinY = visible.minY + min(margin, max(0, (visible.height - size.height) / 2))
+        let usableMaxX = max(usableMinX, visible.maxX - size.width - min(margin, max(0, (visible.width - size.width) / 2)))
+        let usableMaxY = max(usableMinY, visible.maxY - size.height - min(margin, max(0, (visible.height - size.height) / 2)))
+
+        let centeredOrigin = CGPoint(
+            x: clamp(visible.minX + (visible.width - size.width) / 2, min: usableMinX, max: usableMaxX).rounded(),
+            y: clamp(visible.minY + (visible.height - size.height) / 2, min: usableMinY, max: usableMaxY).rounded()
+        )
+        return CGRect(origin: centeredOrigin, size: size)
+    }
+
     private static func findCascadedOrigin(
         start: CGPoint,
         minOrigin: CGPoint,

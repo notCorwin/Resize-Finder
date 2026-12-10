@@ -1,5 +1,11 @@
 {
   "enabled": true,
+  "fileDialogs": {
+    "enabled": true,
+    "height": 740,
+    "useSameSizeAsFinder": false,
+    "width": 1100
+  },
   "filtering": {
     "excludedExactTitles": [
       "拷贝",

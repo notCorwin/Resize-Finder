@@ -55,6 +55,26 @@ enum AXHelper {
         return result
     }
 
+    /// Returns on-screen CoreGraphics window IDs currently owned by `pid`.
+    static func onScreenWindowIDs(forPID pid: pid_t) -> Set<CGWindowID> {
+        guard let infoList = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
+            return []
+        }
+        var result = Set<CGWindowID>()
+        result.reserveCapacity(infoList.count)
+        for info in infoList {
+            guard let ownerPID = info[kCGWindowOwnerPID as String] as? pid_t,
+                  ownerPID == pid,
+                  let number = info[kCGWindowNumber as String] as? UInt32,
+                  number != 0
+            else {
+                continue
+            }
+            result.insert(CGWindowID(number))
+        }
+        return result
+    }
+
     static func stringAttribute(_ attribute: String, of element: AXUIElement) -> String? {
         var value: CFTypeRef?
         let err = AXUIElementCopyAttributeValue(element, attribute as CFString, &value)
@@ -180,6 +200,33 @@ enum AXHelper {
         return sizeSucceeded && posSucceeded
     }
 
+    /// Applies only `targetSize` (used for attached `AXSheet` dialogs whose position is managed by macOS).
+    static func applySize(_ targetSize: CGSize, to element: AXUIElement) -> Bool {
+        if let current = sizeAttribute(kAXSizeAttribute, of: element),
+           sizesApproximatelyEqual(current, targetSize)
+        {
+            return true
+        }
+
+        let err1 = setSize(targetSize, of: element)
+        var succeeded = (err1 == .success)
+
+        if let actual = sizeAttribute(kAXSizeAttribute, of: element),
+           !sizesApproximatelyEqual(actual, targetSize, tolerance: 2)
+        {
+            let err2 = setSize(targetSize, of: element)
+            succeeded = succeeded || (err2 == .success)
+        }
+
+        if let verified = sizeAttribute(kAXSizeAttribute, of: element),
+           sizesApproximatelyEqual(verified, targetSize, tolerance: 4)
+        {
+            return true
+        }
+
+        return succeeded
+    }
+
     static func snapshot(of window: AXUIElement) -> WindowSnapshot {
         let role = stringAttribute(kAXRoleAttribute, of: window)
         let subrole = stringAttribute(kAXSubroleAttribute, of: window)
@@ -226,6 +273,107 @@ enum AXHelper {
         )
     }
 
+    static func fileDialogSnapshot(
+        of element: AXUIElement,
+        isFromPanelService: Bool
+    ) -> FileDialogSnapshot {
+        let role = stringAttribute(kAXRoleAttribute, of: element)
+        let subrole = stringAttribute(kAXSubroleAttribute, of: element)
+        let identifier = stringAttribute(kAXIdentifierAttribute, of: element)
+        let title = stringAttribute(kAXTitleAttribute, of: element)
+        let isMinimized = boolAttribute(kAXMinimizedAttribute, of: element) ?? false
+        let isFullScreen = boolAttribute("AXFullScreen", of: element) ?? false
+        let isSizeSettable = isAttributeSettable(kAXSizeAttribute, of: element)
+        let windowFrame = frame(of: element)
+
+        let selfMatchedID = FileDialogClassifier.matchesPanelIdentifier(identifier)
+
+        // Fast path: avoid walking the AX tree of ordinary app main windows that are clearly not file panels.
+        let isOrdinaryStandardWindow = (role == kAXWindowRole)
+            && (subrole == kAXStandardWindowSubrole)
+            && !isFromPanelService
+            && !selfMatchedID
+
+        var hasFileDialogIdentifier = selfMatchedID
+        var hasSplitGroup = false
+        var hasFileBrowserView = false
+        var hasFileActionButton = false
+
+        let maxDepth = isOrdinaryStandardWindow ? 1 : 4
+        let maxVisitedNodes = isOrdinaryStandardWindow ? 10 : 64
+        var visited = 0
+
+        var queue: [(element: AXUIElement, depth: Int)] = []
+        let initialChildren = elementArrayAttribute(kAXChildrenAttribute, of: element)
+        for child in initialChildren.prefix(isOrdinaryStandardWindow ? 10 : 24) {
+            queue.append((child, 1))
+        }
+
+        var cursor = 0
+        while cursor < queue.count && visited < maxVisitedNodes {
+            let (node, depth) = queue[cursor]
+            cursor += 1
+            visited += 1
+
+            let nodeRole = stringAttribute(kAXRoleAttribute, of: node)
+            if !hasFileDialogIdentifier,
+               let nodeID = stringAttribute(kAXIdentifierAttribute, of: node),
+               FileDialogClassifier.matchesPanelIdentifier(nodeID)
+            {
+                hasFileDialogIdentifier = true
+            }
+
+            if nodeRole == kAXSplitGroupRole {
+                hasSplitGroup = true
+            } else if nodeRole == kAXOutlineRole || nodeRole == kAXBrowserRole {
+                hasFileBrowserView = true
+            } else if !hasFileActionButton && nodeRole == kAXButtonRole {
+                if let btnTitle = stringAttribute(kAXTitleAttribute, of: node)?
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                    .lowercased(),
+                   FileDialogClassifier.fileActionButtonTitles.contains(btnTitle)
+                {
+                    hasFileActionButton = true
+                }
+            }
+
+            if hasFileDialogIdentifier && hasSplitGroup && hasFileBrowserView {
+                break
+            }
+
+            if depth < maxDepth {
+                let shouldDescend = (nodeRole == kAXGroupRole)
+                    || (nodeRole == kAXSplitGroupRole)
+                    || (nodeRole == kAXScrollAreaRole)
+                    || (nodeRole == kAXSheetRole)
+                    || (nodeRole == "AXGeneric")
+                    || (nodeRole == nil)
+                if shouldDescend {
+                    let children = elementArrayAttribute(kAXChildrenAttribute, of: node)
+                    for child in children.prefix(16) {
+                        queue.append((child, depth + 1))
+                    }
+                }
+            }
+        }
+
+        return FileDialogSnapshot(
+            role: role,
+            subrole: subrole,
+            identifier: identifier,
+            title: title,
+            isMinimized: isMinimized,
+            isFullScreen: isFullScreen,
+            isSizeSettable: isSizeSettable,
+            isFromPanelService: isFromPanelService,
+            hasFileDialogIdentifier: hasFileDialogIdentifier,
+            hasSplitGroup: hasSplitGroup,
+            hasFileBrowserView: hasFileBrowserView,
+            hasFileActionButton: hasFileActionButton,
+            frame: windowFrame
+        )
+    }
+
     @MainActor
     static func currentScreenDescriptors() -> [ScreenDescriptor] {
         let screens = NSScreen.screens
@@ -257,6 +405,15 @@ enum AXHelper {
             && abs(lhs.origin.y - rhs.origin.y) <= tolerance
             && abs(lhs.size.width - rhs.size.width) <= tolerance
             && abs(lhs.size.height - rhs.size.height) <= tolerance
+    }
+
+    static func sizesApproximatelyEqual(
+        _ lhs: CGSize,
+        _ rhs: CGSize,
+        tolerance: CGFloat = 1.0
+    ) -> Bool {
+        abs(lhs.width - rhs.width) <= tolerance
+            && abs(lhs.height - rhs.height) <= tolerance
     }
 
     private static func containsSplitGroup(in container: AXUIElement, remainingDepth: Int) -> Bool {

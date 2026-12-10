@@ -461,6 +461,12 @@ private struct SettingsView: View {
         ("1440×900", 1440, 900),
     ]
 
+    private let fileDialogPresets: [(label: String, width: Double, height: Double)] = [
+        ("960×660", 960, 660),
+        ("1100×740", 1100, 740),
+        ("1280×820", 1280, 820),
+    ]
+
     var body: some View {
         VStack(spacing: 0) {
             // Seamless Top Header (with space for transparent traffic lights)
@@ -677,6 +683,67 @@ private struct SettingsView: View {
                         }
                     }
 
+                    // File Open/Save Dialogs Section
+                    SettingsSection(title: "文件选择窗口（打开 / 存储）", systemImage: "folder.badge.gearshape") {
+                        SettingsRow("自动调整各应用的文件选择框") {
+                            Toggle("", isOn: $state.config.fileDialogs.enabled)
+                                .toggleStyle(.switch)
+                                .labelsHidden()
+                        }
+
+                        if state.config.fileDialogs.enabled {
+                            Divider().padding(.leading, 14)
+
+                            SettingsRow("尺寸策略") {
+                                Picker("", selection: $state.config.fileDialogs.useSameSizeAsFinder) {
+                                    Text("独立尺寸").tag(false)
+                                    Text("跟随 Finder").tag(true)
+                                }
+                                .pickerStyle(.segmented)
+                                .labelsHidden()
+                                .frame(width: 190)
+                            }
+
+                            if !state.config.fileDialogs.useSameSizeAsFinder {
+                                Divider().padding(.leading, 14)
+
+                                SettingsRow("目标尺寸") {
+                                    HStack(spacing: 10) {
+                                        CompactNumberStepper(
+                                            prefix: "宽",
+                                            value: $state.config.fileDialogs.width,
+                                            range: 640...4096,
+                                            step: 20
+                                        )
+                                        Text("×")
+                                            .font(.callout)
+                                            .foregroundStyle(.tertiary)
+                                        CompactNumberStepper(
+                                            prefix: "高",
+                                            value: $state.config.fileDialogs.height,
+                                            range: 420...2560,
+                                            step: 20
+                                        )
+                                    }
+                                }
+
+                                Divider().padding(.leading, 14)
+
+                                SettingsRow("快捷预设") {
+                                    HStack(spacing: 6) {
+                                        ForEach(fileDialogPresets, id: \.label) { preset in
+                                            let isSelected = Int(state.config.fileDialogs.width) == Int(preset.width)
+                                                && Int(state.config.fileDialogs.height) == Int(preset.height)
+                                            PresetChip(title: preset.label, isSelected: isSelected) {
+                                                state.applyFileDialogPreset(width: preset.width, height: preset.height)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     // Background & Startup Section
                     SettingsSection(title: "后台与启动", systemImage: "power") {
                         SettingsRow("登录 macOS 时自动在后台启动") {
@@ -733,6 +800,8 @@ private struct SettingsView: View {
                 .padding(.bottom, 16)
                 .animation(.spring(response: 0.22, dampingFraction: 0.88), value: state.config.sizing.mode)
                 .animation(.spring(response: 0.22, dampingFraction: 0.88), value: state.config.placement.mode)
+                .animation(.spring(response: 0.22, dampingFraction: 0.88), value: state.config.fileDialogs.enabled)
+                .animation(.spring(response: 0.22, dampingFraction: 0.88), value: state.config.fileDialogs.useSameSizeAsFinder)
             }
 
             Divider()

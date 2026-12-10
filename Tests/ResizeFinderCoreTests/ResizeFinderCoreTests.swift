@@ -385,3 +385,185 @@ struct WindowClassifierTests {
         ))
     }
 }
+
+@Suite("FileDialog Tests")
+struct FileDialogTests {
+    @Test("Standalone file dialog centers within visible frame and clamps size")
+    func standaloneDialogCenters() {
+        let screen = ScreenDescriptor(
+            frame: CGRect(x: 0, y: 0, width: 1710, height: 1112),
+            visibleFrame: CGRect(x: 0, y: 44, width: 1710, height: 1008)
+        )
+        var config = AppConfig.default
+        config.fileDialogs.useSameSizeAsFinder = false
+        config.fileDialogs.width = 1100
+        config.fileDialogs.height = 740
+        config.placement.screenMargin = 24
+
+        let frame = WindowFramePlanner.targetFrameForFileDialog(
+            for: CGRect(x: 400, y: 200, width: 800, height: 500),
+            isSheet: false,
+            on: screen,
+            config: config
+        )
+        #expect(frame == CGRect(x: 305, y: 178, width: 1100, height: 740))
+    }
+
+    @Test("Sheet file dialog preserves origin and clamps height to screen bottom margin")
+    func sheetPreservesOriginAndClampsHeight() {
+        let screen = ScreenDescriptor(
+            frame: CGRect(x: 0, y: 0, width: 1710, height: 1112),
+            visibleFrame: CGRect(x: 0, y: 44, width: 1710, height: 1008)
+        )
+        var config = AppConfig.default
+        config.fileDialogs.useSameSizeAsFinder = false
+        config.fileDialogs.width = 1100
+        config.fileDialogs.height = 800
+        config.placement.screenMargin = 24
+
+        // Sheet pinned at y = 400; visible.maxY - margin = 1052 - 24 = 1028 -> max height = 628
+        let frame = WindowFramePlanner.targetFrameForFileDialog(
+            for: CGRect(x: 350, y: 400, width: 780, height: 480),
+            isSheet: true,
+            on: screen,
+            config: config
+        )
+        #expect(frame.origin == CGPoint(x: 350, y: 400))
+        #expect(frame.size == CGSize(width: 1100, height: 628))
+    }
+
+    @Test("File dialog can inherit Finder sizing when configured")
+    func fileDialogInheritsFinderSize() {
+        let screen = ScreenDescriptor(
+            frame: CGRect(x: 0, y: 0, width: 1710, height: 1112),
+            visibleFrame: CGRect(x: 0, y: 44, width: 1710, height: 1008)
+        )
+        var config = AppConfig.default
+        config.sizing.mode = .fixed
+        config.sizing.width = 1320
+        config.sizing.height = 840
+        config.fileDialogs.useSameSizeAsFinder = true
+
+        let size = WindowFramePlanner.targetSizeForFileDialog(on: screen, config: config)
+        #expect(size == CGSize(width: 1320, height: 840))
+    }
+
+    @Test("Classifies standalone open-panel, sheet open-panel, expanded save-panel, and XPC panel")
+    func acceptsValidFileDialogs() {
+        let standaloneOpen = FileDialogSnapshot(
+            role: "AXWindow",
+            subrole: "AXStandardWindow",
+            identifier: "open-panel",
+            title: "打开",
+            isSizeSettable: true,
+            hasFileDialogIdentifier: true,
+            hasSplitGroup: true,
+            hasFileBrowserView: true
+        )
+        #expect(FileDialogClassifier.classify(standaloneOpen) == .fileDialog(isSheet: false))
+
+        let sheetOpen = FileDialogSnapshot(
+            role: "AXSheet",
+            subrole: nil,
+            identifier: "open-panel",
+            title: nil,
+            isSizeSettable: true,
+            hasFileDialogIdentifier: true,
+            hasSplitGroup: true,
+            hasFileBrowserView: true
+        )
+        #expect(FileDialogClassifier.classify(sheetOpen) == .fileDialog(isSheet: true))
+
+        let expandedSave = FileDialogSnapshot(
+            role: "AXWindow",
+            subrole: "AXDialog",
+            identifier: "save-panel",
+            title: "存储",
+            isSizeSettable: true,
+            hasFileDialogIdentifier: true,
+            hasSplitGroup: true,
+            hasFileBrowserView: true
+        )
+        #expect(FileDialogClassifier.classify(expandedSave) == .fileDialog(isSheet: false))
+
+        let xpcPanel = FileDialogSnapshot(
+            role: "AXWindow",
+            subrole: "AXStandardWindow",
+            identifier: nil,
+            title: nil,
+            isSizeSettable: true,
+            isFromPanelService: true,
+            hasSplitGroup: true,
+            hasFileBrowserView: true
+        )
+        #expect(FileDialogClassifier.classify(xpcPanel) == .fileDialog(isSheet: false))
+
+        let remoteSheetFallback = FileDialogSnapshot(
+            role: "AXSheet",
+            subrole: nil,
+            identifier: nil,
+            title: nil,
+            isSizeSettable: true,
+            hasSplitGroup: true,
+            hasFileBrowserView: true,
+            hasFileActionButton: true
+        )
+        #expect(FileDialogClassifier.classify(remoteSheetFallback) == .fileDialog(isSheet: true))
+    }
+
+    @Test("Rejects collapsed save-panel, ordinary app windows, and alerts")
+    func rejectsNonFileDialogs() {
+        let collapsedSave = FileDialogSnapshot(
+            role: "AXSheet",
+            subrole: nil,
+            identifier: "save-panel",
+            title: "存储",
+            isSizeSettable: true,
+            hasFileDialogIdentifier: true,
+            hasSplitGroup: false,
+            hasFileBrowserView: false
+        )
+        #expect(!FileDialogClassifier.classify(collapsedSave).isFileDialog)
+
+        // Ordinary app main window (e.g. VS Code / Mail / Safari) with split view + sidebar
+        let appMainWindow = FileDialogSnapshot(
+            role: "AXWindow",
+            subrole: "AXStandardWindow",
+            identifier: "MainWindow",
+            title: "Safari",
+            isSizeSettable: true,
+            hasFileDialogIdentifier: false,
+            hasSplitGroup: true,
+            hasFileBrowserView: true,
+            hasFileActionButton: true
+        )
+        let mainClass = FileDialogClassifier.classify(appMainWindow)
+        #expect(!mainClass.isFileDialog)
+        #expect(!FileDialogClassifier.isTransientlyUnready(appMainWindow, classification: mainClass))
+
+        let alertSheet = FileDialogSnapshot(
+            role: "AXSheet",
+            subrole: nil,
+            identifier: "NSAlert",
+            title: nil,
+            isSizeSettable: false,
+            hasSplitGroup: false,
+            hasFileBrowserView: false
+        )
+        #expect(!FileDialogClassifier.classify(alertSheet).isFileDialog)
+    }
+
+    @Test("Invalid fileDialogs size throws validation error")
+    func invalidFileDialogSizeFails() {
+        let json = """
+        {
+          "fileDialogs": {
+            "width": 0
+          }
+        }
+        """
+        #expect(throws: ConfigError.self) {
+            _ = try AppConfig.decode(from: Data(json.utf8))
+        }
+    }
+}

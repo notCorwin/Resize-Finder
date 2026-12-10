@@ -51,6 +51,7 @@ final class FinderWindowMonitor {
     private var handledWindows = Set<UInt64>()
     private var definitivelyIgnoredWindows = Set<UInt64>()
     private var inFlightWindows = Set<UInt64>()
+    private let fileDialogMonitor: FileDialogMonitor
 
     private var permissionTimer: Timer?
     private var attachRetryWorkItem: DispatchWorkItem?
@@ -67,6 +68,10 @@ final class FinderWindowMonitor {
         self.dryRun = dryRun
         self.promptIfUntrusted = promptIfUntrusted
         self.logger = logger
+        self.fileDialogMonitor = FileDialogMonitor(config: config, dryRun: dryRun, logger: logger)
+        self.fileDialogMonitor.onResizeEvent = { [weak self] event in
+            self?.onResizeEvent?(event)
+        }
     }
 
     var currentStatus: MonitorStatus {
@@ -79,8 +84,9 @@ final class FinderWindowMonitor {
 
     func updateConfig(_ newConfig: AppConfig) {
         self.config = newConfig
+        fileDialogMonitor.updateConfig(newConfig)
         logger.debug(
-            "Updated monitor config (enabled=\(newConfig.enabled), sizing=\(newConfig.sizing.mode.rawValue), placement=\(newConfig.placement.mode.rawValue))."
+            "Updated monitor config (enabled=\(newConfig.enabled), sizing=\(newConfig.sizing.mode.rawValue), placement=\(newConfig.placement.mode.rawValue), fileDialogs=\(newConfig.fileDialogs.enabled))."
         )
     }
 
@@ -93,9 +99,10 @@ final class FinderWindowMonitor {
             )
         }
         logger.info(
-            "Starting Finder window monitor (enabled=\(config.enabled), dryRun=\(dryRun), sizing=\(config.sizing.mode.rawValue), placement=\(config.placement.mode.rawValue))"
+            "Starting Finder window monitor (enabled=\(config.enabled), dryRun=\(dryRun), sizing=\(config.sizing.mode.rawValue), placement=\(config.placement.mode.rawValue), fileDialogs=\(config.fileDialogs.enabled))"
         )
         registerWorkspaceObservers()
+        fileDialogMonitor.start()
         ensureTrustedAndAttach()
     }
 
@@ -113,6 +120,7 @@ final class FinderWindowMonitor {
         pendingPruneWorkItem = nil
 
         cancelAllVerificationWorkItems()
+        fileDialogMonitor.stop()
         detachObserver()
 
         if let activity = backgroundActivity {
@@ -252,6 +260,7 @@ final class FinderWindowMonitor {
             permissionTimer = nil
             didLogMissingPermission = false
             attachToRunningFinder(attempt: 0)
+            fileDialogMonitor.refreshObserversIfTrusted()
             notifyStatus()
             return
         }

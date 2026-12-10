@@ -142,6 +142,14 @@ final class AppState: ObservableObject {
         captureFeedback = nil
     }
 
+    func applyFileDialogPreset(width: Double, height: Double) {
+        var updated = config
+        updated.fileDialogs.useSameSizeAsFinder = false
+        updated.fileDialogs.width = width
+        updated.fileDialogs.height = height
+        config = updated
+    }
+
     func completeOnboarding(enableLaunchAtLogin: Bool) {
         if enableLaunchAtLogin {
             setLaunchAtLogin(true)

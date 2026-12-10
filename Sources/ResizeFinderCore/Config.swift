@@ -181,6 +181,41 @@ public struct FilteringConfig: Codable, Sendable, Equatable {
     }
 }
 
+public struct FileDialogConfig: Codable, Sendable, Equatable {
+    public var enabled: Bool
+    public var useSameSizeAsFinder: Bool
+    public var width: Double
+    public var height: Double
+
+    public static let `default` = FileDialogConfig(
+        enabled: true,
+        useSameSizeAsFinder: false,
+        width: 1100,
+        height: 740
+    )
+
+    public init(
+        enabled: Bool = Self.default.enabled,
+        useSameSizeAsFinder: Bool = Self.default.useSameSizeAsFinder,
+        width: Double = Self.default.width,
+        height: Double = Self.default.height
+    ) {
+        self.enabled = enabled
+        self.useSameSizeAsFinder = useSameSizeAsFinder
+        self.width = width
+        self.height = height
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let d = Self.default
+        self.enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? d.enabled
+        self.useSameSizeAsFinder = try container.decodeIfPresent(Bool.self, forKey: .useSameSizeAsFinder) ?? d.useSameSizeAsFinder
+        self.width = try container.decodeIfPresent(Double.self, forKey: .width) ?? d.width
+        self.height = try container.decodeIfPresent(Double.self, forKey: .height) ?? d.height
+    }
+}
+
 public struct LoggingConfig: Codable, Sendable, Equatable {
     public var verbose: Bool
 
@@ -213,6 +248,7 @@ public struct AppConfig: Codable, Sendable, Equatable {
     public var placement: PlacementConfig
     public var timing: TimingConfig
     public var filtering: FilteringConfig
+    public var fileDialogs: FileDialogConfig
     public var logging: LoggingConfig
 
     public static let `default` = AppConfig(
@@ -221,6 +257,7 @@ public struct AppConfig: Codable, Sendable, Equatable {
         placement: .default,
         timing: .default,
         filtering: .default,
+        fileDialogs: .default,
         logging: .default
     )
 
@@ -237,6 +274,7 @@ public struct AppConfig: Codable, Sendable, Equatable {
         placement: PlacementConfig = .default,
         timing: TimingConfig = .default,
         filtering: FilteringConfig = .default,
+        fileDialogs: FileDialogConfig = .default,
         logging: LoggingConfig = .default
     ) {
         self.enabled = enabled
@@ -244,6 +282,7 @@ public struct AppConfig: Codable, Sendable, Equatable {
         self.placement = placement
         self.timing = timing
         self.filtering = filtering
+        self.fileDialogs = fileDialogs
         self.logging = logging
     }
 
@@ -254,6 +293,7 @@ public struct AppConfig: Codable, Sendable, Equatable {
         self.placement = try container.decodeIfPresent(PlacementConfig.self, forKey: .placement) ?? .default
         self.timing = try container.decodeIfPresent(TimingConfig.self, forKey: .timing) ?? .default
         self.filtering = try container.decodeIfPresent(FilteringConfig.self, forKey: .filtering) ?? .default
+        self.fileDialogs = try container.decodeIfPresent(FileDialogConfig.self, forKey: .fileDialogs) ?? .default
         self.logging = try container.decodeIfPresent(LoggingConfig.self, forKey: .logging) ?? .default
     }
 
@@ -266,6 +306,9 @@ public struct AppConfig: Codable, Sendable, Equatable {
         }
         if sizing.minWidth <= 0 || sizing.minHeight <= 0 {
             throw ConfigError.invalidValue("sizing.minWidth and sizing.minHeight must be > 0")
+        }
+        if fileDialogs.width <= 0 || fileDialogs.height <= 0 {
+            throw ConfigError.invalidValue("fileDialogs.width and fileDialogs.height must be > 0")
         }
         if placement.screenMargin < 0 {
             throw ConfigError.invalidValue("placement.screenMargin must be >= 0")
