@@ -1,244 +1,79 @@
 import Foundation
 
-public enum SizingMode: String, Codable, Sendable, Equatable {
-    case fixed
-    case ratio
-}
-
-public enum PlacementMode: String, Codable, Sendable, Equatable {
-    case center
-    case cascade
-    case keepOrigin
-}
+public enum SizingMode: String, Codable, Sendable, Equatable { case fixed, ratio }
+public enum PlacementMode: String, Codable, Sendable, Equatable { case center, cascade, keepOrigin }
 
 public struct SizingConfig: Codable, Sendable, Equatable {
     public var mode: SizingMode
-    public var width: Double
-    public var height: Double
-    public var widthRatio: Double
-    public var heightRatio: Double
-    public var minWidth: Double
-    public var minHeight: Double
-
-    public static let `default` = SizingConfig(
-        mode: .fixed,
-        width: 1280,
-        height: 820,
-        widthRatio: 0.75,
-        heightRatio: 0.80,
-        minWidth: 640,
-        minHeight: 420
-    )
+    public var width, height, widthRatio, heightRatio, minWidth, minHeight: Double
+    public static let `default` = SizingConfig()
 
     public init(
-        mode: SizingMode = Self.default.mode,
-        width: Double = Self.default.width,
-        height: Double = Self.default.height,
-        widthRatio: Double = Self.default.widthRatio,
-        heightRatio: Double = Self.default.heightRatio,
-        minWidth: Double = Self.default.minWidth,
-        minHeight: Double = Self.default.minHeight
+        mode: SizingMode = .fixed, width: Double = 1280, height: Double = 820,
+        widthRatio: Double = 0.75, heightRatio: Double = 0.80, minWidth: Double = 640, minHeight: Double = 420
     ) {
-        self.mode = mode
-        self.width = width
-        self.height = height
-        self.widthRatio = widthRatio
-        self.heightRatio = heightRatio
-        self.minWidth = minWidth
-        self.minHeight = minHeight
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        let d = Self.default
-        self.mode = try container.decodeIfPresent(SizingMode.self, forKey: .mode) ?? d.mode
-        self.width = try container.decodeIfPresent(Double.self, forKey: .width) ?? d.width
-        self.height = try container.decodeIfPresent(Double.self, forKey: .height) ?? d.height
-        self.widthRatio = try container.decodeIfPresent(Double.self, forKey: .widthRatio) ?? d.widthRatio
-        self.heightRatio = try container.decodeIfPresent(Double.self, forKey: .heightRatio) ?? d.heightRatio
-        self.minWidth = try container.decodeIfPresent(Double.self, forKey: .minWidth) ?? d.minWidth
-        self.minHeight = try container.decodeIfPresent(Double.self, forKey: .minHeight) ?? d.minHeight
+        (self.mode, self.width, self.height, self.widthRatio, self.heightRatio, self.minWidth, self.minHeight) =
+            (mode, width, height, widthRatio, heightRatio, minWidth, minHeight)
     }
 }
 
 public struct PlacementConfig: Codable, Sendable, Equatable {
     public var mode: PlacementMode
-    public var screenMargin: Double
-    public var cascadeOffsetX: Double
-    public var cascadeOffsetY: Double
+    public var screenMargin, cascadeOffsetX, cascadeOffsetY: Double
+    public static let `default` = PlacementConfig()
 
-    public static let `default` = PlacementConfig(
-        mode: .cascade,
-        screenMargin: 24,
-        cascadeOffsetX: 28,
-        cascadeOffsetY: 28
-    )
-
-    public init(
-        mode: PlacementMode = Self.default.mode,
-        screenMargin: Double = Self.default.screenMargin,
-        cascadeOffsetX: Double = Self.default.cascadeOffsetX,
-        cascadeOffsetY: Double = Self.default.cascadeOffsetY
-    ) {
-        self.mode = mode
-        self.screenMargin = screenMargin
-        self.cascadeOffsetX = cascadeOffsetX
-        self.cascadeOffsetY = cascadeOffsetY
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        let d = Self.default
-        self.mode = try container.decodeIfPresent(PlacementMode.self, forKey: .mode) ?? d.mode
-        self.screenMargin = try container.decodeIfPresent(Double.self, forKey: .screenMargin) ?? d.screenMargin
-        self.cascadeOffsetX = try container.decodeIfPresent(Double.self, forKey: .cascadeOffsetX) ?? d.cascadeOffsetX
-        self.cascadeOffsetY = try container.decodeIfPresent(Double.self, forKey: .cascadeOffsetY) ?? d.cascadeOffsetY
+    public init(mode: PlacementMode = .cascade, screenMargin: Double = 24, cascadeOffsetX: Double = 28, cascadeOffsetY: Double = 28) {
+        (self.mode, self.screenMargin, self.cascadeOffsetX, self.cascadeOffsetY) = (mode, screenMargin, cascadeOffsetX, cascadeOffsetY)
     }
 }
 
 public struct TimingConfig: Codable, Sendable, Equatable {
-    public var settleDelayMs: Int
-    public var retryCount: Int
-    public var retryIntervalMs: Int
+    public var settleDelayMs, retryCount, retryIntervalMs: Int
     public var permissionPollIntervalSec: Double
+    public static let `default` = TimingConfig()
 
-    public static let `default` = TimingConfig(
-        settleDelayMs: 35,
-        retryCount: 8,
-        retryIntervalMs: 50,
-        permissionPollIntervalSec: 3.0
-    )
-
-    public init(
-        settleDelayMs: Int = Self.default.settleDelayMs,
-        retryCount: Int = Self.default.retryCount,
-        retryIntervalMs: Int = Self.default.retryIntervalMs,
-        permissionPollIntervalSec: Double = Self.default.permissionPollIntervalSec
-    ) {
-        self.settleDelayMs = settleDelayMs
-        self.retryCount = retryCount
-        self.retryIntervalMs = retryIntervalMs
-        self.permissionPollIntervalSec = permissionPollIntervalSec
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        let d = Self.default
-        self.settleDelayMs = try container.decodeIfPresent(Int.self, forKey: .settleDelayMs) ?? d.settleDelayMs
-        self.retryCount = try container.decodeIfPresent(Int.self, forKey: .retryCount) ?? d.retryCount
-        self.retryIntervalMs = try container.decodeIfPresent(Int.self, forKey: .retryIntervalMs) ?? d.retryIntervalMs
-        self.permissionPollIntervalSec = try container.decodeIfPresent(Double.self, forKey: .permissionPollIntervalSec) ?? d.permissionPollIntervalSec
+    public init(settleDelayMs: Int = 35, retryCount: Int = 8, retryIntervalMs: Int = 50, permissionPollIntervalSec: Double = 3.0) {
+        (self.settleDelayMs, self.retryCount, self.retryIntervalMs, self.permissionPollIntervalSec) =
+            (settleDelayMs, retryCount, retryIntervalMs, permissionPollIntervalSec)
     }
 }
 
 public struct FilteringConfig: Codable, Sendable, Equatable {
     public var requireSplitGroup: Bool
-    public var excludedTitleSuffixes: [String]
-    public var excludedExactTitles: [String]
-
-    public static let `default` = FilteringConfig(
-        requireSplitGroup: true,
-        excludedTitleSuffixes: [
-            "简介",
-            "Info",
-            "设置",
-            "Settings",
-            "偏好设置",
-            "Preferences",
-            "显示选项",
-            "Show View Options",
-        ],
-        excludedExactTitles: [
-            "拷贝",
-            "Copy",
-            "正在拷贝",
-            "Copying",
-            "连接服务器",
-            "Connect to Server",
-            "关于访达",
-            "About Finder",
-            "活动",
-            "Activity",
-        ]
-    )
+    public var excludedTitleSuffixes, excludedExactTitles: [String]
+    public static let `default` = FilteringConfig()
 
     public init(
-        requireSplitGroup: Bool = Self.default.requireSplitGroup,
-        excludedTitleSuffixes: [String] = Self.default.excludedTitleSuffixes,
-        excludedExactTitles: [String] = Self.default.excludedExactTitles
+        requireSplitGroup: Bool = true,
+        excludedTitleSuffixes: [String] = ["简介", "Info", "设置", "Settings", "偏好设置", "Preferences", "显示选项", "Show View Options"],
+        excludedExactTitles: [String] = ["拷贝", "Copy", "正在拷贝", "Copying", "连接服务器", "Connect to Server", "关于访达", "About Finder", "活动", "Activity"]
     ) {
-        self.requireSplitGroup = requireSplitGroup
-        self.excludedTitleSuffixes = excludedTitleSuffixes
-        self.excludedExactTitles = excludedExactTitles
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        let d = Self.default
-        self.requireSplitGroup = try container.decodeIfPresent(Bool.self, forKey: .requireSplitGroup) ?? d.requireSplitGroup
-        self.excludedTitleSuffixes = try container.decodeIfPresent([String].self, forKey: .excludedTitleSuffixes) ?? d.excludedTitleSuffixes
-        self.excludedExactTitles = try container.decodeIfPresent([String].self, forKey: .excludedExactTitles) ?? d.excludedExactTitles
+        (self.requireSplitGroup, self.excludedTitleSuffixes, self.excludedExactTitles) =
+            (requireSplitGroup, excludedTitleSuffixes, excludedExactTitles)
     }
 }
 
 public struct FileDialogConfig: Codable, Sendable, Equatable {
-    public var enabled: Bool
-    public var useSameSizeAsFinder: Bool
-    public var width: Double
-    public var height: Double
+    public var enabled, useSameSizeAsFinder: Bool
+    public var width, height: Double
+    public static let `default` = FileDialogConfig()
 
-    public static let `default` = FileDialogConfig(
-        enabled: true,
-        useSameSizeAsFinder: false,
-        width: 1100,
-        height: 740
-    )
-
-    public init(
-        enabled: Bool = Self.default.enabled,
-        useSameSizeAsFinder: Bool = Self.default.useSameSizeAsFinder,
-        width: Double = Self.default.width,
-        height: Double = Self.default.height
-    ) {
-        self.enabled = enabled
-        self.useSameSizeAsFinder = useSameSizeAsFinder
-        self.width = width
-        self.height = height
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        let d = Self.default
-        self.enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? d.enabled
-        self.useSameSizeAsFinder = try container.decodeIfPresent(Bool.self, forKey: .useSameSizeAsFinder) ?? d.useSameSizeAsFinder
-        self.width = try container.decodeIfPresent(Double.self, forKey: .width) ?? d.width
-        self.height = try container.decodeIfPresent(Double.self, forKey: .height) ?? d.height
+    public init(enabled: Bool = true, useSameSizeAsFinder: Bool = false, width: Double = 1100, height: Double = 740) {
+        (self.enabled, self.useSameSizeAsFinder, self.width, self.height) = (enabled, useSameSizeAsFinder, width, height)
     }
 }
 
 public struct LoggingConfig: Codable, Sendable, Equatable {
     public var verbose: Bool
-
-    public static let `default` = LoggingConfig(verbose: false)
-
-    public init(verbose: Bool = Self.default.verbose) {
-        self.verbose = verbose
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.verbose = try container.decodeIfPresent(Bool.self, forKey: .verbose) ?? Self.default.verbose
-    }
+    public static let `default` = LoggingConfig()
+    public init(verbose: Bool = false) { self.verbose = verbose }
 }
 
 public enum ConfigError: Error, LocalizedError, Equatable {
     case invalidValue(String)
-
     public var errorDescription: String? {
-        switch self {
-        case .invalidValue(let detail):
-            return "Invalid configuration: \(detail)"
-        }
+        if case .invalidValue(let detail) = self { return "Invalid configuration: \(detail)" }
+        return nil
     }
 }
 
@@ -251,103 +86,71 @@ public struct AppConfig: Codable, Sendable, Equatable {
     public var fileDialogs: FileDialogConfig
     public var logging: LoggingConfig
 
-    public static let `default` = AppConfig(
-        enabled: true,
-        sizing: .default,
-        placement: .default,
-        timing: .default,
-        filtering: .default,
-        fileDialogs: .default,
-        logging: .default
-    )
-
+    public static let `default` = AppConfig()
     public static var defaultConfigURL: URL {
-        FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".config", isDirectory: true)
-            .appendingPathComponent("resize-finder", isDirectory: true)
-            .appendingPathComponent("config.json", isDirectory: false)
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/resize-finder/config.json")
     }
 
     public init(
-        enabled: Bool = true,
-        sizing: SizingConfig = .default,
-        placement: PlacementConfig = .default,
-        timing: TimingConfig = .default,
-        filtering: FilteringConfig = .default,
-        fileDialogs: FileDialogConfig = .default,
-        logging: LoggingConfig = .default
+        enabled: Bool = true, sizing: SizingConfig = .default, placement: PlacementConfig = .default,
+        timing: TimingConfig = .default, filtering: FilteringConfig = .default,
+        fileDialogs: FileDialogConfig = .default, logging: LoggingConfig = .default
     ) {
-        self.enabled = enabled
-        self.sizing = sizing
-        self.placement = placement
-        self.timing = timing
-        self.filtering = filtering
-        self.fileDialogs = fileDialogs
-        self.logging = logging
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
-        self.sizing = try container.decodeIfPresent(SizingConfig.self, forKey: .sizing) ?? .default
-        self.placement = try container.decodeIfPresent(PlacementConfig.self, forKey: .placement) ?? .default
-        self.timing = try container.decodeIfPresent(TimingConfig.self, forKey: .timing) ?? .default
-        self.filtering = try container.decodeIfPresent(FilteringConfig.self, forKey: .filtering) ?? .default
-        self.fileDialogs = try container.decodeIfPresent(FileDialogConfig.self, forKey: .fileDialogs) ?? .default
-        self.logging = try container.decodeIfPresent(LoggingConfig.self, forKey: .logging) ?? .default
+        (self.enabled, self.sizing, self.placement, self.timing, self.filtering, self.fileDialogs, self.logging) =
+            (enabled, sizing, placement, timing, filtering, fileDialogs, logging)
     }
 
     public func validate() throws {
-        if sizing.width <= 0 || sizing.height <= 0 {
-            throw ConfigError.invalidValue("sizing.width and sizing.height must be > 0")
-        }
-        if sizing.widthRatio <= 0 || sizing.widthRatio > 1 || sizing.heightRatio <= 0 || sizing.heightRatio > 1 {
-            throw ConfigError.invalidValue("sizing.widthRatio and sizing.heightRatio must be in (0, 1]")
-        }
-        if sizing.minWidth <= 0 || sizing.minHeight <= 0 {
-            throw ConfigError.invalidValue("sizing.minWidth and sizing.minHeight must be > 0")
-        }
-        if fileDialogs.width <= 0 || fileDialogs.height <= 0 {
-            throw ConfigError.invalidValue("fileDialogs.width and fileDialogs.height must be > 0")
-        }
-        if placement.screenMargin < 0 {
-            throw ConfigError.invalidValue("placement.screenMargin must be >= 0")
-        }
-        if placement.cascadeOffsetX < 0 || placement.cascadeOffsetY < 0 {
-            throw ConfigError.invalidValue("placement.cascadeOffsetX and cascadeOffsetY must be >= 0")
-        }
-        if timing.settleDelayMs < 0 || timing.retryCount < 0 || timing.retryIntervalMs < 0 {
-            throw ConfigError.invalidValue("timing values must be >= 0")
-        }
-        if timing.permissionPollIntervalSec <= 0 {
-            throw ConfigError.invalidValue("timing.permissionPollIntervalSec must be > 0")
-        }
+        let checks: [(Bool, String)] = [
+            (sizing.width > 0 && sizing.height > 0, "sizing.width and sizing.height must be > 0"),
+            (sizing.widthRatio > 0 && sizing.widthRatio <= 1 && sizing.heightRatio > 0 && sizing.heightRatio <= 1, "sizing.widthRatio and sizing.heightRatio must be in (0, 1]"),
+            (sizing.minWidth > 0 && sizing.minHeight > 0, "sizing.minWidth and sizing.minHeight must be > 0"),
+            (fileDialogs.width > 0 && fileDialogs.height > 0, "fileDialogs.width and fileDialogs.height must be > 0"),
+            (placement.screenMargin >= 0, "placement.screenMargin must be >= 0"),
+            (placement.cascadeOffsetX >= 0 && placement.cascadeOffsetY >= 0, "placement.cascadeOffsetX and cascadeOffsetY must be >= 0"),
+            (timing.settleDelayMs >= 0 && timing.retryCount >= 0 && timing.retryIntervalMs >= 0, "timing values must be >= 0"),
+            (timing.permissionPollIntervalSec > 0, "timing.permissionPollIntervalSec must be > 0"),
+        ]
+        for (valid, message) in checks where !valid { throw ConfigError.invalidValue(message) }
     }
 
     public static func decode(from data: Data) throws -> AppConfig {
-        let decoder = JSONDecoder()
-        let config = try decoder.decode(AppConfig.self, from: data)
+        let mergedData: Data
+        if let overrideDict = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let defaultData = try? JSONEncoder().encode(AppConfig.default),
+           let defaultDict = try JSONSerialization.jsonObject(with: defaultData) as? [String: Any]
+        {
+            mergedData = try JSONSerialization.data(withJSONObject: deepMerge(defaultDict, with: overrideDict))
+        } else {
+            mergedData = data
+        }
+        let config = try JSONDecoder().decode(AppConfig.self, from: mergedData)
         try config.validate()
         return config
     }
 
-    public static func load(from url: URL) throws -> AppConfig {
-        let data = try Data(contentsOf: url)
-        return try decode(from: data)
-    }
+    public static func load(from url: URL) throws -> AppConfig { try decode(from: try Data(contentsOf: url)) }
 
     public func save(to url: URL) throws {
         try validate()
-        let directory = url.deletingLastPathComponent()
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let json = try encodedJSON() + "\n"
-        try Data(json.utf8).write(to: url, options: .atomic)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data((try encodedJSON() + "\n").utf8).write(to: url, options: .atomic)
     }
 
     public func encodedJSON() throws -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let data = try encoder.encode(self)
-        return String(decoding: data, as: UTF8.self)
+        return String(decoding: try encoder.encode(self), as: UTF8.self)
+    }
+
+    private static func deepMerge(_ base: [String: Any], with override: [String: Any]) -> [String: Any] {
+        override.reduce(into: base) { acc, pair in
+            guard !(pair.value is NSNull) else { return }
+            if let b = acc[pair.key] as? [String: Any], let o = pair.value as? [String: Any] {
+                acc[pair.key] = deepMerge(b, with: o)
+            } else {
+                acc[pair.key] = pair.value
+            }
+        }
     }
 }

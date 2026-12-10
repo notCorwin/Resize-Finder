@@ -1,20 +1,8 @@
 import Foundation
-import ResizeFinderCore
 
 enum CLIAction {
-    case runApp(
-        configPath: String?,
-        startInBackground: Bool,
-        verboseOverride: Bool,
-        promptIfUntrusted: Bool,
-        resetOnboarding: Bool
-    )
-    case runHeadless(
-        configPath: String?,
-        dryRun: Bool,
-        verboseOverride: Bool,
-        promptIfUntrusted: Bool
-    )
+    case runApp(configPath: String?, startInBackground: Bool, verboseOverride: Bool, promptIfUntrusted: Bool, resetOnboarding: Bool)
+    case runHeadless(configPath: String?, dryRun: Bool, verboseOverride: Bool, promptIfUntrusted: Bool)
     case printDefaultConfig
     case validateConfig(configPath: String?)
     case checkPermission(prompt: Bool)
@@ -28,10 +16,8 @@ enum CLIError: Error, LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .unknownArgument(let arg):
-            return "Unknown argument: \(arg). Use --help for usage."
-        case .missingValue(let flag):
-            return "Missing value for \(flag)."
+        case .unknownArgument(let arg): "Unknown argument: \(arg). Use --help for usage."
+        case .missingValue(let flag): "Missing value for \(flag)."
         }
     }
 }
@@ -41,86 +27,45 @@ enum CLIParser {
 
     static func parse(arguments: [String]) throws -> CLIAction {
         var configPath: String?
-        var dryRun = false
-        var headless = false
-        var startInBackground = false
-        var resetOnboarding = false
-        var verbose = false
-        var promptIfUntrusted = true
-        var printDefault = false
-        var validateConfig = false
-        var checkPermission = false
-        var promptPermission = false
+        var dryRun = false, headless = false, startInBackground = false, resetOnboarding = false
+        var verbose = false, promptIfUntrusted = true
+        var printDefault = false, validateConfig = false, checkPermission = false, promptPermission = false
 
         var index = 1
         while index < arguments.count {
             let arg = arguments[index]
             switch arg {
-            case "-h", "--help":
-                return .printHelp
-            case "--version":
-                return .printVersion
-            case "--print-default-config":
-                printDefault = true
-            case "--validate-config":
-                validateConfig = true
-            case "--check-permission":
-                checkPermission = true
-            case "--prompt-permission":
-                checkPermission = true
-                promptPermission = true
-            case "--dry-run":
-                dryRun = true
-                headless = true
-            case "--headless":
-                headless = true
-            case "--background":
-                startInBackground = true
-            case "--reset-onboarding":
-                resetOnboarding = true
-            case "--no-prompt":
-                promptIfUntrusted = false
-            case "-v", "--verbose":
-                verbose = true
+            case "-h", "--help": return .printHelp
+            case "--version": return .printVersion
+            case "--print-default-config": printDefault = true
+            case "--validate-config": validateConfig = true
+            case "--check-permission": checkPermission = true
+            case "--prompt-permission": checkPermission = true; promptPermission = true
+            case "--dry-run": dryRun = true; headless = true
+            case "--headless": headless = true
+            case "--background": startInBackground = true
+            case "--reset-onboarding": resetOnboarding = true
+            case "--no-prompt": promptIfUntrusted = false
+            case "-v", "--verbose": verbose = true
             case "-c", "--config":
-                guard index + 1 < arguments.count else {
-                    throw CLIError.missingValue(arg)
-                }
+                guard index + 1 < arguments.count else { throw CLIError.missingValue(arg) }
                 index += 1
                 configPath = arguments[index]
             default:
-                // macOS LaunchServices passes -psn_* when opening an app bundle.
-                if arg.hasPrefix("-psn_") {
-                    break
-                }
-                throw CLIError.unknownArgument(arg)
+                if !arg.hasPrefix("-psn_") { throw CLIError.unknownArgument(arg) }
             }
             index += 1
         }
 
-        if printDefault {
-            return .printDefaultConfig
-        }
-        if validateConfig {
-            return .validateConfig(configPath: configPath)
-        }
-        if checkPermission {
-            return .checkPermission(prompt: promptPermission)
-        }
+        if printDefault { return .printDefaultConfig }
+        if validateConfig { return .validateConfig(configPath: configPath) }
+        if checkPermission { return .checkPermission(prompt: promptPermission) }
         if headless {
-            return .runHeadless(
-                configPath: configPath,
-                dryRun: dryRun,
-                verboseOverride: verbose,
-                promptIfUntrusted: promptIfUntrusted
-            )
+            return .runHeadless(configPath: configPath, dryRun: dryRun, verboseOverride: verbose, promptIfUntrusted: promptIfUntrusted)
         }
         return .runApp(
-            configPath: configPath,
-            startInBackground: startInBackground,
-            verboseOverride: verbose,
-            promptIfUntrusted: promptIfUntrusted,
-            resetOnboarding: resetOnboarding
+            configPath: configPath, startInBackground: startInBackground,
+            verboseOverride: verbose, promptIfUntrusted: promptIfUntrusted, resetOnboarding: resetOnboarding
         )
     }
 
