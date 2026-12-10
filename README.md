@@ -42,10 +42,10 @@
 │       └── ResizeFinderCoreTests.swift             # 配置、几何布局与窗口分类单元测试
 ├── config/
 │   └── config.example.json                         # 示例配置文件
+├── install.sh                                      # 一键从源码编译并安装/卸载脚本
 └── scripts/
     ├── generate-icon.swift                         # 生成 macOS AppIcon.icns
     ├── build-app.sh                                # 在 dist/ 下编译打包 ResizeFinder.app
-    ├── install.sh                                  # 编译并安装到 /Applications 并启动引导页
     └── uninstall.sh                                # 卸载应用与清理残留
 ```
 
@@ -63,18 +63,19 @@ sh scripts/build-app.sh
 
 ## 安装与使用
 
-### 方式一：直接下载（推荐）
-
-前往 [GitHub Releases](https://github.com/notCorwin/resize-finder/releases/latest) 下载最新的通用版本压缩包（支持 Apple Silicon 与 Intel Mac），解压后将 `ResizeFinder.app` 移入 `/Applications` 并打开。
-
-> 首次打开若系统提示未公证 / 无法验证开发者，可在终端执行 `xattr -cr /Applications/ResizeFinder.app` 后重新打开。
-
-### 方式二：从源码编译安装
+一键从源码编译并安装到 `/Applications`（需要 Xcode Command Line Tools，如未安装可先运行 `xcode-select --install`）：
 
 ```bash
-# 编译并安装到 /Applications/ResizeFinder.app，自动打开引导页
-sh scripts/install.sh
+curl -fsSL https://raw.githubusercontent.com/notCorwin/resize-finder/main/install.sh | bash
 ```
+
+或在本地仓库中直接运行：
+
+```bash
+./install.sh
+```
+
+更多选项（指定版本、安装目录、不自动启动或卸载）可查看 `./install.sh --help`。
 
 首次打开后的引导流程：
 1. 点击 **「立即授权」**，系统会主动弹窗并将 `Resize Finder` 自动加入 **隐私与安全性 → 辅助功能** 列表，开启开关即可（无需手动查找 `.app`）。
@@ -88,12 +89,14 @@ sh scripts/install.sh
 ### 卸载
 
 ```bash
-# 卸载应用（保留 ~/.config/resize-finder/config.json）
-sh scripts/uninstall.sh
+# 通过安装脚本卸载应用（保留 ~/.config/resize-finder/config.json）
+curl -fsSL https://raw.githubusercontent.com/notCorwin/resize-finder/main/install.sh | bash -s -- --uninstall
 
 # 连同配置文件与偏好设置一并清理
-sh scripts/uninstall.sh --purge-config
+curl -fsSL https://raw.githubusercontent.com/notCorwin/resize-finder/main/install.sh | bash -s -- --uninstall --purge-config
 ```
+
+本地仓库也可直接运行 `./install.sh --uninstall` 或 `sh scripts/uninstall.sh`。
 
 ## 命令行调试选项（可选）
 
