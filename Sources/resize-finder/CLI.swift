@@ -23,7 +23,7 @@ enum CLIError: Error, LocalizedError {
 }
 
 enum CLIParser {
-    static let version = "1.0.0"
+    static let version = "1.0.1"
 
     static func parse(arguments: [String]) throws -> CLIAction {
         var configPath: String?
