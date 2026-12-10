@@ -2,7 +2,7 @@
 set -euo pipefail
 
 REPO_OWNER="notCorwin"
-REPO_NAME="resize-finder"
+REPO_NAME="Resize-Finder"
 DEFAULT_BRANCH="main"
 REPO_URL="https://github.com/${REPO_OWNER}/${REPO_NAME}.git"
 

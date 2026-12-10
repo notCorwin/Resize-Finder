@@ -66,7 +66,7 @@ sh scripts/build-app.sh
 一键从源码编译并安装到 `/Applications`（需要 Xcode Command Line Tools，如未安装可先运行 `xcode-select --install`）：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/notCorwin/resize-finder/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/notCorwin/Resize-Finder/main/install.sh | bash
 ```
 
 或在本地仓库中直接运行：
@@ -90,10 +90,10 @@ curl -fsSL https://raw.githubusercontent.com/notCorwin/resize-finder/main/instal
 
 ```bash
 # 通过安装脚本卸载应用（保留 ~/.config/resize-finder/config.json）
-curl -fsSL https://raw.githubusercontent.com/notCorwin/resize-finder/main/install.sh | bash -s -- --uninstall
+curl -fsSL https://raw.githubusercontent.com/notCorwin/Resize-Finder/main/install.sh | bash -s -- --uninstall
 
 # 连同配置文件与偏好设置一并清理
-curl -fsSL https://raw.githubusercontent.com/notCorwin/resize-finder/main/install.sh | bash -s -- --uninstall --purge-config
+curl -fsSL https://raw.githubusercontent.com/notCorwin/Resize-Finder/main/install.sh | bash -s -- --uninstall --purge-config
 ```
 
 本地仓库也可直接运行 `./install.sh --uninstall` 或 `sh scripts/uninstall.sh`。
