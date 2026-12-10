@@ -311,4 +311,77 @@ struct WindowClassifierTests {
         )
         #expect(!WindowClassifier.classify(fullscreen).isBrowserWindow)
     }
+
+    @Test("Marks transient initialization states as retryable while rejecting permanent exclusions")
+    func transientRetryClassification() {
+        let notYetResizable = WindowSnapshot(
+            role: "AXWindow",
+            subrole: "AXStandardWindow",
+            identifier: "FinderWindow",
+            title: "公路工程课程设计",
+            isSizeSettable: false,
+            hasSplitGroup: true,
+            hasToolbar: true
+        )
+        #expect(WindowClassifier.isTransientlyUnready(
+            notYetResizable,
+            classification: WindowClassifier.classify(notYetResizable)
+        ))
+
+        let unknownSubrole = WindowSnapshot(
+            role: "AXWindow",
+            subrole: "AXUnknown",
+            identifier: nil,
+            title: nil,
+            isSizeSettable: false,
+            hasSplitGroup: false,
+            hasToolbar: false
+        )
+        #expect(WindowClassifier.isTransientlyUnready(
+            unknownSubrole,
+            classification: WindowClassifier.classify(unknownSubrole)
+        ))
+
+        let missingSplitGroup = WindowSnapshot(
+            role: "AXWindow",
+            subrole: "AXStandardWindow",
+            identifier: "FinderWindow",
+            title: "iCloud 云盘",
+            isSizeSettable: true,
+            hasSplitGroup: false,
+            hasToolbar: true
+        )
+        #expect(WindowClassifier.isTransientlyUnready(
+            missingSplitGroup,
+            classification: WindowClassifier.classify(missingSplitGroup)
+        ))
+
+        let dialog = WindowSnapshot(
+            role: "AXWindow",
+            subrole: "AXDialog",
+            identifier: nil,
+            title: "拷贝",
+            isSizeSettable: false,
+            hasSplitGroup: false,
+            hasToolbar: false
+        )
+        #expect(!WindowClassifier.isTransientlyUnready(
+            dialog,
+            classification: WindowClassifier.classify(dialog)
+        ))
+
+        let settingsTitle = WindowSnapshot(
+            role: "AXWindow",
+            subrole: "AXStandardWindow",
+            identifier: nil,
+            title: "访达设置",
+            isSizeSettable: true,
+            hasSplitGroup: false,
+            hasToolbar: true
+        )
+        #expect(!WindowClassifier.isTransientlyUnready(
+            settingsTitle,
+            classification: WindowClassifier.classify(settingsTitle)
+        ))
+    }
 }

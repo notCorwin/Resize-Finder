@@ -45,8 +45,8 @@
   },
   "timing": {
     "permissionPollIntervalSec": 3.0,
-    "retryCount": 2,
-    "retryIntervalMs": 40,
-    "settleDelayMs": 25
+    "retryCount": 8,
+    "retryIntervalMs": 50,
+    "settleDelayMs": 35
   }
 }

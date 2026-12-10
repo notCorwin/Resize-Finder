@@ -49,9 +49,14 @@ final class FinderWindowMonitor {
     private var finderAppElement: AXUIElement?
     private var observer: AXObserver?
     private var handledWindows = Set<UInt64>()
+    private var definitivelyIgnoredWindows = Set<UInt64>()
+    private var inFlightWindows = Set<UInt64>()
 
     private var permissionTimer: Timer?
     private var attachRetryWorkItem: DispatchWorkItem?
+    private var pendingPruneWorkItem: DispatchWorkItem?
+    private var verificationWorkItems: [UInt64: [DispatchWorkItem]] = [:]
+    private var backgroundActivity: NSObjectProtocol?
     private var workspaceObservers: [NSObjectProtocol] = []
     private var didLogMissingPermission = false
     private var hasPromptedForPermission = false
@@ -81,6 +86,12 @@ final class FinderWindowMonitor {
 
     func start() {
         guard !isStopped else { return }
+        if backgroundActivity == nil {
+            backgroundActivity = ProcessInfo.processInfo.beginActivity(
+                options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
+                reason: "Monitor Finder windows for automatic resizing"
+            )
+        }
         logger.info(
             "Starting Finder window monitor (enabled=\(config.enabled), dryRun=\(dryRun), sizing=\(config.sizing.mode.rawValue), placement=\(config.placement.mode.rawValue))"
         )
@@ -98,7 +109,16 @@ final class FinderWindowMonitor {
         attachRetryWorkItem?.cancel()
         attachRetryWorkItem = nil
 
+        pendingPruneWorkItem?.cancel()
+        pendingPruneWorkItem = nil
+
+        cancelAllVerificationWorkItems()
         detachObserver()
+
+        if let activity = backgroundActivity {
+            ProcessInfo.processInfo.endActivity(activity)
+            backgroundActivity = nil
+        }
 
         let wsCenter = NSWorkspace.shared.notificationCenter
         for token in workspaceObservers {
@@ -183,6 +203,31 @@ final class FinderWindowMonitor {
             }
         }
 
+        let activateToken = wsCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            guard
+                let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                app.bundleIdentifier == finderBundleIdentifier
+            else { return }
+            let pid = app.processIdentifier
+            MainActor.assumeIsolated {
+                self?.handleFinderActivated(pid: pid)
+            }
+        }
+
+        let wakeToken = wsCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.handleSystemDidWake()
+            }
+        }
+
         let screenToken = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification,
             object: nil,
@@ -196,7 +241,7 @@ final class FinderWindowMonitor {
             }
         }
 
-        workspaceObservers = [launchToken, terminateToken, screenToken]
+        workspaceObservers = [launchToken, terminateToken, activateToken, wakeToken, screenToken]
     }
 
     private func ensureTrustedAndAttach() {
@@ -249,6 +294,35 @@ final class FinderWindowMonitor {
         }
     }
 
+    private func handleFinderActivated(pid: pid_t) {
+        guard !isStopped else { return }
+        guard AXHelper.isTrusted(prompt: false) else {
+            ensureTrustedAndAttach()
+            return
+        }
+        if finderPID != pid || observer == nil {
+            logger.info("Finder activated (pid=\(pid)) without active observer; re-attaching...")
+            attach(to: pid, attempt: 0, preserveHandledWindows: finderPID == pid)
+        }
+    }
+
+    private func handleSystemDidWake() {
+        guard !isStopped else { return }
+        logger.debug("System woke from sleep; verifying Finder AX observer...")
+        guard AXHelper.isTrusted(prompt: false) else {
+            ensureTrustedAndAttach()
+            return
+        }
+        guard let finder = NSRunningApplication.runningApplications(
+            withBundleIdentifier: finderBundleIdentifier
+        ).first else {
+            return
+        }
+        let pid = finder.processIdentifier
+        let preserve = (finderPID == pid)
+        attach(to: pid, attempt: 0, forceReattach: true, preserveHandledWindows: preserve)
+    }
+
     private func attachToRunningFinder(attempt: Int) {
         guard !isStopped else { return }
         guard let finder = NSRunningApplication.runningApplications(
@@ -260,27 +334,35 @@ final class FinderWindowMonitor {
         attach(to: finder.processIdentifier, attempt: attempt)
     }
 
-    private func scheduleAttach(pid: pid_t, delay: TimeInterval, attempt: Int) {
+    private func scheduleAttach(pid: pid_t, delay: TimeInterval, attempt: Int, preserveHandledWindows: Bool = false) {
         attachRetryWorkItem?.cancel()
         let workItem = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated {
-                self?.attach(to: pid, attempt: attempt)
+                self?.attach(to: pid, attempt: attempt, preserveHandledWindows: preserveHandledWindows)
             }
         }
         attachRetryWorkItem = workItem
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: workItem)
     }
 
-    private func attach(to pid: pid_t, attempt: Int) {
+    private func attach(
+        to pid: pid_t,
+        attempt: Int,
+        forceReattach: Bool = false,
+        preserveHandledWindows: Bool = false
+    ) {
         guard !isStopped else { return }
         guard AXHelper.isTrusted(prompt: false) else {
             ensureTrustedAndAttach()
             return
         }
-        if finderPID == pid && observer != nil {
+        if !forceReattach && finderPID == pid && observer != nil {
             notifyStatus()
             return
         }
+
+        let savedHandled = preserveHandledWindows ? handledWindows : []
+        let savedIgnored = preserveHandledWindows ? definitivelyIgnoredWindows : []
 
         detachObserver()
 
@@ -289,7 +371,7 @@ final class FinderWindowMonitor {
         guard createErr == .success, let createdObserver = newObserver else {
             logger.warn("AXObserverCreate failed for Finder pid=\(pid) (err=\(createErr.rawValue), attempt=\(attempt)).")
             if attempt < 5 {
-                scheduleAttach(pid: pid, delay: 0.5, attempt: attempt + 1)
+                scheduleAttach(pid: pid, delay: 0.5, attempt: attempt + 1, preserveHandledWindows: preserveHandledWindows)
             }
             return
         }
@@ -306,29 +388,40 @@ final class FinderWindowMonitor {
         guard createdErr == .success else {
             logger.warn("AXObserverAddNotification(WindowCreated) failed (err=\(createdErr.rawValue), attempt=\(attempt)).")
             if attempt < 5 {
-                scheduleAttach(pid: pid, delay: 0.5, attempt: attempt + 1)
+                scheduleAttach(pid: pid, delay: 0.5, attempt: attempt + 1, preserveHandledWindows: preserveHandledWindows)
             }
             return
         }
 
-        let destroyedErr = AXObserverAddNotification(
-            createdObserver,
-            appElement,
-            kAXUIElementDestroyedNotification as CFString,
-            refcon
-        )
-        if destroyedErr != .success && destroyedErr != .notificationAlreadyRegistered {
-            logger.debug("AXObserverAddNotification(UIElementDestroyed) returned \(destroyedErr.rawValue); continuing with pruning fallback.")
+        let optionalNotifications: [String] = [
+            kAXFocusedWindowChangedNotification,
+            kAXMainWindowChangedNotification,
+            kAXUIElementDestroyedNotification,
+        ]
+        for notificationName in optionalNotifications {
+            let err = AXObserverAddNotification(
+                createdObserver,
+                appElement,
+                notificationName as CFString,
+                refcon
+            )
+            if err != .success && err != .notificationAlreadyRegistered {
+                logger.debug("AXObserverAddNotification(\(notificationName)) returned \(err.rawValue); continuing.")
+            }
         }
 
         let runLoopSource = AXObserverGetRunLoopSource(createdObserver)
-        CFRunLoopAddSource(CFRunLoopGetMain(), runLoopSource, .defaultMode)
+        CFRunLoopAddSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
 
         self.finderPID = pid
         self.finderAppElement = appElement
         self.observer = createdObserver
 
-        recordPreExistingWindows(from: appElement)
+        if preserveHandledWindows {
+            self.handledWindows = savedHandled
+            self.definitivelyIgnoredWindows = savedIgnored
+        }
+        recordPreExistingWindows(from: appElement, pid: pid, preservingExisting: preserveHandledWindows)
         logger.info("Attached AXObserver to Finder (pid=\(pid)); tracking \(handledWindows.count) pre-existing window(s).")
         notifyStatus()
     }
@@ -337,35 +430,66 @@ final class FinderWindowMonitor {
         attachRetryWorkItem?.cancel()
         attachRetryWorkItem = nil
 
+        pendingPruneWorkItem?.cancel()
+        pendingPruneWorkItem = nil
+
+        cancelAllVerificationWorkItems()
+
         if let observer, let appElement = finderAppElement {
             AXObserverRemoveNotification(observer, appElement, kAXWindowCreatedNotification as CFString)
+            AXObserverRemoveNotification(observer, appElement, kAXFocusedWindowChangedNotification as CFString)
+            AXObserverRemoveNotification(observer, appElement, kAXMainWindowChangedNotification as CFString)
             AXObserverRemoveNotification(observer, appElement, kAXUIElementDestroyedNotification as CFString)
             let runLoopSource = AXObserverGetRunLoopSource(observer)
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .defaultMode)
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
         }
 
         observer = nil
         finderAppElement = nil
         finderPID = nil
         handledWindows.removeAll()
+        definitivelyIgnoredWindows.removeAll()
+        inFlightWindows.removeAll()
         notifyStatus()
     }
 
-    private func recordPreExistingWindows(from appElement: AXUIElement) {
-        handledWindows.removeAll()
-        let windows = AXHelper.elementArrayAttribute(kAXWindowsAttribute, of: appElement)
-        for window in windows {
-            handledWindows.insert(AXHelper.windowIdentityKey(of: window))
+    private func liveWindowKeys(from appElement: AXUIElement, pid: pid_t) -> Set<UInt64> {
+        var keys = Set<UInt64>()
+        for cgID in AXHelper.liveWindowIDs(forPID: pid) {
+            keys.insert(AXHelper.windowIdentityKey(forWindowID: cgID))
+        }
+        for window in AXHelper.elementArrayAttribute(kAXWindowsAttribute, of: appElement) {
+            keys.insert(AXHelper.windowIdentityKey(of: window))
+        }
+        return keys
+    }
+
+    private func recordPreExistingWindows(from appElement: AXUIElement, pid: pid_t, preservingExisting: Bool) {
+        let liveKeys = liveWindowKeys(from: appElement, pid: pid)
+        handledWindows = liveKeys
+        if preservingExisting {
+            definitivelyIgnoredWindows.formIntersection(liveKeys)
+        } else {
+            definitivelyIgnoredWindows.removeAll()
         }
     }
 
     private func pruneClosedWindows() {
-        guard let appElement = finderAppElement else { return }
-        let liveKeys = Set(
-            AXHelper.elementArrayAttribute(kAXWindowsAttribute, of: appElement)
-                .map { AXHelper.windowIdentityKey(of: $0) }
-        )
+        guard let appElement = finderAppElement, let pid = finderPID else { return }
+        let liveKeys = liveWindowKeys(from: appElement, pid: pid)
         handledWindows.formIntersection(liveKeys)
+        definitivelyIgnoredWindows.formIntersection(liveKeys)
+    }
+
+    private func schedulePruneClosedWindows() {
+        pendingPruneWorkItem?.cancel()
+        let workItem = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                self?.pruneClosedWindows()
+            }
+        }
+        pendingPruneWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: workItem)
     }
 
     func handleAXNotification(_ notification: String, element: AXUIElement) {
@@ -374,27 +498,69 @@ final class FinderWindowMonitor {
         if notification == kAXUIElementDestroyedNotification {
             let key = AXHelper.windowIdentityKey(of: element)
             handledWindows.remove(key)
+            definitivelyIgnoredWindows.remove(key)
+            inFlightWindows.remove(key)
+            cancelVerificationWorkItems(for: key)
+            schedulePruneClosedWindows()
             return
         }
 
-        guard notification == kAXWindowCreatedNotification else { return }
+        if notification == kAXWindowCreatedNotification {
+            enqueueCandidateWindow(element)
+            return
+        }
 
-        let delaySec = Double(config.timing.settleDelayMs) / 1000.0
-        DispatchQueue.main.asyncAfter(deadline: .now() + delaySec) { [weak self] in
-            self?.processCreatedWindow(element, attempt: 0)
+        if notification == kAXFocusedWindowChangedNotification || notification == kAXMainWindowChangedNotification {
+            let targetWindow: AXUIElement
+            if AXHelper.stringAttribute(kAXRoleAttribute, of: element) == kAXWindowRole {
+                targetWindow = element
+            } else if let appElement = finderAppElement,
+                      let resolved = AXHelper.elementAttribute(
+                          notification == kAXFocusedWindowChangedNotification
+                              ? kAXFocusedWindowAttribute
+                              : kAXMainWindowAttribute,
+                          of: appElement
+                      )
+            {
+                targetWindow = resolved
+            } else {
+                return
+            }
+
+            enqueueCandidateWindow(targetWindow)
         }
     }
 
-    private func processCreatedWindow(_ window: AXUIElement, attempt: Int) {
-        guard !isStopped else { return }
+    private func enqueueCandidateWindow(_ window: AXUIElement) {
+        let key = AXHelper.windowIdentityKey(of: window)
+        if handledWindows.contains(key) || definitivelyIgnoredWindows.contains(key) || inFlightWindows.contains(key) {
+            return
+        }
+        inFlightWindows.insert(key)
+
+        let delaySec = Double(config.timing.settleDelayMs) / 1000.0
+        DispatchQueue.main.asyncAfter(deadline: .now() + delaySec) { [weak self] in
+            self?.processCreatedWindow(window, scheduledKey: key, attempt: 0)
+        }
+    }
+
+    private func processCreatedWindow(_ window: AXUIElement, scheduledKey: UInt64, attempt: Int) {
+        guard !isStopped else {
+            inFlightWindows.remove(scheduledKey)
+            return
+        }
 
         let identityKey = AXHelper.windowIdentityKey(of: window)
-        if handledWindows.contains(identityKey) {
+        if handledWindows.contains(identityKey) || definitivelyIgnoredWindows.contains(identityKey) {
+            inFlightWindows.remove(scheduledKey)
+            inFlightWindows.remove(identityKey)
             logger.debug("Skipping already-handled window key=\(identityKey).")
             return
         }
 
         guard config.enabled else {
+            inFlightWindows.remove(scheduledKey)
+            inFlightWindows.remove(identityKey)
             handledWindows.insert(identityKey)
             logger.debug("Monitor is paused; skipping newly created window.")
             return
@@ -405,13 +571,19 @@ final class FinderWindowMonitor {
 
         switch classification {
         case .ignored(let reason):
-            if shouldRetry(snapshot: snapshot, reason: reason, attempt: attempt) {
+            let transient = WindowClassifier.isTransientlyUnready(snapshot, classification: classification)
+            if transient && attempt < config.timing.retryCount {
                 let retryDelaySec = Double(config.timing.retryIntervalMs) / 1000.0
                 logger.debug("Retrying window classification (attempt \(attempt + 1)/\(config.timing.retryCount)): \(reason)")
                 DispatchQueue.main.asyncAfter(deadline: .now() + retryDelaySec) { [weak self] in
-                    self?.processCreatedWindow(window, attempt: attempt + 1)
+                    self?.processCreatedWindow(window, scheduledKey: scheduledKey, attempt: attempt + 1)
                 }
             } else {
+                inFlightWindows.remove(scheduledKey)
+                inFlightWindows.remove(identityKey)
+                if !transient {
+                    definitivelyIgnoredWindows.insert(identityKey)
+                }
                 logger.debug("Ignored Finder window '\(snapshot.title ?? "")': \(reason)")
             }
             return
@@ -421,17 +593,26 @@ final class FinderWindowMonitor {
                 if attempt < config.timing.retryCount {
                     let retryDelaySec = Double(config.timing.retryIntervalMs) / 1000.0
                     DispatchQueue.main.asyncAfter(deadline: .now() + retryDelaySec) { [weak self] in
-                        self?.processCreatedWindow(window, attempt: attempt + 1)
+                        self?.processCreatedWindow(window, scheduledKey: scheduledKey, attempt: attempt + 1)
                     }
+                } else {
+                    inFlightWindows.remove(scheduledKey)
+                    inFlightWindows.remove(identityKey)
                 }
                 return
             }
 
             pruneClosedWindows()
-            handledWindows.insert(identityKey)
+            if handledWindows.contains(identityKey) {
+                inFlightWindows.remove(scheduledKey)
+                inFlightWindows.remove(identityKey)
+                return
+            }
 
             let screens = AXHelper.currentScreenDescriptors()
             guard let targetScreen = WindowFramePlanner.selectScreen(for: currentFrame, screens: screens) else {
+                inFlightWindows.remove(scheduledKey)
+                inFlightWindows.remove(identityKey)
                 logger.warn("No displays available; cannot compute target frame.")
                 return
             }
@@ -446,12 +627,18 @@ final class FinderWindowMonitor {
 
             let title = (snapshot.title?.isEmpty == false) ? snapshot.title! : "Finder"
             if dryRun {
+                inFlightWindows.remove(scheduledKey)
+                inFlightWindows.remove(identityKey)
+                handledWindows.insert(identityKey)
                 logger.info(
                     "[DRY-RUN] Would resize '\(title)' from \(formatRect(currentFrame)) to \(formatRect(targetFrame))"
                 )
             } else {
                 let ok = AXHelper.applyFrame(targetFrame, to: window)
                 if ok {
+                    inFlightWindows.remove(scheduledKey)
+                    inFlightWindows.remove(identityKey)
+                    handledWindows.insert(identityKey)
                     logger.info("Resized '\(title)' from \(formatRect(currentFrame)) -> \(formatRect(targetFrame))")
                     onResizeEvent?(
                         ResizeEvent(
@@ -461,22 +648,95 @@ final class FinderWindowMonitor {
                             timestamp: Date()
                         )
                     )
+                    schedulePostResizeVerification(
+                        window: window,
+                        identityKey: identityKey,
+                        targetFrame: targetFrame,
+                        title: title
+                    )
+                } else if attempt < config.timing.retryCount {
+                    let retryDelaySec = Double(config.timing.retryIntervalMs) / 1000.0
+                    logger.debug("AX applyFrame failed for '\(title)' (attempt \(attempt + 1)/\(config.timing.retryCount)); retrying...")
+                    DispatchQueue.main.asyncAfter(deadline: .now() + retryDelaySec) { [weak self] in
+                        self?.processCreatedWindow(window, scheduledKey: scheduledKey, attempt: attempt + 1)
+                    }
                 } else {
+                    inFlightWindows.remove(scheduledKey)
+                    inFlightWindows.remove(identityKey)
+                    handledWindows.insert(identityKey)
                     logger.warn("Attempted to resize '\(title)' -> \(formatRect(targetFrame)), but AX reported an error.")
                 }
             }
         }
     }
 
-    private func shouldRetry(snapshot: WindowSnapshot, reason: String, attempt: Int) -> Bool {
-        guard attempt < config.timing.retryCount else { return false }
-        if snapshot.role == nil || snapshot.subrole == nil {
-            return true
+    /// Re-verifies shortly after resizing in case Finder restores a folder's saved/default frame
+    /// asynchronously (common with Desktop aliases and iCloud Drive folders).
+    private func schedulePostResizeVerification(
+        window: AXUIElement,
+        identityKey: UInt64,
+        targetFrame: CGRect,
+        title: String
+    ) {
+        cancelVerificationWorkItems(for: identityKey)
+
+        let delays: [TimeInterval] = [0.12, 0.28]
+        var items: [DispatchWorkItem] = []
+
+        for (index, delay) in delays.enumerated() {
+            let isLast = (index == delays.count - 1)
+            let workItem = DispatchWorkItem { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, !self.isStopped else { return }
+                    defer {
+                        if isLast {
+                            self.verificationWorkItems.removeValue(forKey: identityKey)
+                        }
+                    }
+
+                    guard self.config.enabled else { return }
+                    guard NSEvent.pressedMouseButtons == 0 else {
+                        // User is interacting with the mouse; never fight a manual drag or resize.
+                        self.cancelVerificationWorkItems(for: identityKey)
+                        return
+                    }
+
+                    guard let actualFrame = AXHelper.frame(of: window) else { return }
+                    if AXHelper.boolAttribute(kAXMinimizedAttribute, of: window) == true
+                        || AXHelper.boolAttribute("AXFullScreen", of: window) == true
+                    {
+                        return
+                    }
+
+                    if !AXHelper.framesApproximatelyEqual(actualFrame, targetFrame, tolerance: 4) {
+                        self.logger.debug(
+                            "Finder reset '\(title)' to \(self.formatRect(actualFrame)) after creation; re-applying \(self.formatRect(targetFrame))."
+                        )
+                        _ = AXHelper.applyFrame(targetFrame, to: window)
+                    }
+                }
+            }
+            items.append(workItem)
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: workItem)
         }
-        if snapshot.role == "AXWindow" && snapshot.subrole == "AXStandardWindow" && !snapshot.hasSplitGroup {
-            return reason.contains("AXSplitGroup") || reason.contains("AXToolbar")
+
+        verificationWorkItems[identityKey] = items
+    }
+
+    private func cancelVerificationWorkItems(for identityKey: UInt64) {
+        guard let items = verificationWorkItems.removeValue(forKey: identityKey) else { return }
+        for item in items {
+            item.cancel()
         }
-        return false
+    }
+
+    private func cancelAllVerificationWorkItems() {
+        for items in verificationWorkItems.values {
+            for item in items {
+                item.cancel()
+            }
+        }
+        verificationWorkItems.removeAll()
     }
 
     private func existingBrowserWindowFrames(excludingKey: UInt64) -> [CGRect] {

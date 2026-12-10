@@ -103,9 +103,9 @@ public struct TimingConfig: Codable, Sendable, Equatable {
     public var permissionPollIntervalSec: Double
 
     public static let `default` = TimingConfig(
-        settleDelayMs: 25,
-        retryCount: 2,
-        retryIntervalMs: 40,
+        settleDelayMs: 35,
+        retryCount: 8,
+        retryIntervalMs: 50,
         permissionPollIntervalSec: 3.0
     )
 

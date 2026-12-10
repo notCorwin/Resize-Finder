@@ -23,11 +23,36 @@ enum AXHelper {
         return id
     }
 
+    static func windowIdentityKey(forWindowID windowID: CGWindowID) -> UInt64 {
+        (1 << 63) | UInt64(windowID)
+    }
+
     static func windowIdentityKey(of element: AXUIElement) -> UInt64 {
         if let cgID = windowID(of: element) {
-            return (1 << 63) | UInt64(cgID)
+            return windowIdentityKey(forWindowID: cgID)
         }
         return UInt64(CFHash(element))
+    }
+
+    /// Returns all CoreGraphics window IDs currently owned by `pid` across all Spaces
+    /// (including off-screen and minimized windows, excluding desktop elements).
+    static func liveWindowIDs(forPID pid: pid_t) -> Set<CGWindowID> {
+        guard let infoList = CGWindowListCopyWindowInfo([.excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
+            return []
+        }
+        var result = Set<CGWindowID>()
+        result.reserveCapacity(infoList.count)
+        for info in infoList {
+            guard let ownerPID = info[kCGWindowOwnerPID as String] as? pid_t,
+                  ownerPID == pid,
+                  let number = info[kCGWindowNumber as String] as? UInt32,
+                  number != 0
+            else {
+                continue
+            }
+            result.insert(CGWindowID(number))
+        }
+        return result
     }
 
     static func stringAttribute(_ attribute: String, of element: AXUIElement) -> String? {
@@ -74,6 +99,15 @@ enum AXHelper {
         var size = CGSize.zero
         guard AXValueGetValue(typedValue, .cgSize, &size) else { return nil }
         return size
+    }
+
+    static func elementAttribute(_ attribute: String, of element: AXUIElement) -> AXUIElement? {
+        var value: CFTypeRef?
+        let err = AXUIElementCopyAttributeValue(element, attribute as CFString, &value)
+        guard err == .success, let raw = value, CFGetTypeID(raw) == AXUIElementGetTypeID() else {
+            return nil
+        }
+        return (raw as! AXUIElement)
     }
 
     static func elementArrayAttribute(_ attribute: String, of element: AXUIElement) -> [AXUIElement] {
@@ -129,12 +163,21 @@ enum AXHelper {
         let sizeErr1 = setSize(target.size, of: window)
         let posErr2 = setPosition(target.origin, of: window)
 
+        var sizeSucceeded = (sizeErr1 == .success)
+        var posSucceeded = (posErr1 == .success || posErr2 == .success)
+
         if let actual = frame(of: window), !framesApproximatelyEqual(actual, target, tolerance: 2) {
-            _ = setSize(target.size, of: window)
-            _ = setPosition(target.origin, of: window)
+            let sizeErr2 = setSize(target.size, of: window)
+            let posErr3 = setPosition(target.origin, of: window)
+            sizeSucceeded = sizeSucceeded || (sizeErr2 == .success)
+            posSucceeded = posSucceeded || (posErr3 == .success)
         }
 
-        return sizeErr1 == .success && (posErr1 == .success || posErr2 == .success)
+        if let verified = frame(of: window), framesApproximatelyEqual(verified, target, tolerance: 4) {
+            return true
+        }
+
+        return sizeSucceeded && posSucceeded
     }
 
     static func snapshot(of window: AXUIElement) -> WindowSnapshot {
@@ -163,15 +206,9 @@ enum AXHelper {
                 break
             }
 
-            // Some Finder layouts wrap the split group inside an AXGroup container.
+            // Some Finder layouts wrap the split group inside one or more AXGroup containers.
             if !hasSplitGroup && childRole == kAXGroupRole {
-                let grandChildren = elementArrayAttribute(kAXChildrenAttribute, of: child)
-                for grandChild in grandChildren.prefix(16) {
-                    if stringAttribute(kAXRoleAttribute, of: grandChild) == kAXSplitGroupRole {
-                        hasSplitGroup = true
-                        break
-                    }
-                }
+                hasSplitGroup = containsSplitGroup(in: child, remainingDepth: 2)
             }
         }
 
@@ -211,7 +248,7 @@ enum AXHelper {
         }
     }
 
-    private static func framesApproximatelyEqual(
+    static func framesApproximatelyEqual(
         _ lhs: CGRect,
         _ rhs: CGRect,
         tolerance: CGFloat = 1.0
@@ -220,5 +257,22 @@ enum AXHelper {
             && abs(lhs.origin.y - rhs.origin.y) <= tolerance
             && abs(lhs.size.width - rhs.size.width) <= tolerance
             && abs(lhs.size.height - rhs.size.height) <= tolerance
+    }
+
+    private static func containsSplitGroup(in container: AXUIElement, remainingDepth: Int) -> Bool {
+        guard remainingDepth > 0 else { return false }
+        let children = elementArrayAttribute(kAXChildrenAttribute, of: container)
+        for child in children.prefix(16) {
+            let role = stringAttribute(kAXRoleAttribute, of: child)
+            if role == kAXSplitGroupRole {
+                return true
+            }
+            if remainingDepth > 1 && role == kAXGroupRole {
+                if containsSplitGroup(in: child, remainingDepth: remainingDepth - 1) {
+                    return true
+                }
+            }
+        }
+        return false
     }
 }

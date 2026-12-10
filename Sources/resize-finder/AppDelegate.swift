@@ -28,6 +28,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        ProcessInfo.processInfo.disableAutomaticTermination(
+            "Resize Finder monitors Finder windows in the background"
+        )
+        ProcessInfo.processInfo.disableSuddenTermination()
+
         setupMainMenu()
         state.monitor.start()
 
@@ -55,6 +60,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         isQuitting = true
         state.monitor.stop()
+        ProcessInfo.processInfo.enableSuddenTermination()
+        ProcessInfo.processInfo.enableAutomaticTermination(
+            "Resize Finder monitors Finder windows in the background"
+        )
     }
 
     func windowWillClose(_ notification: Notification) {

@@ -82,10 +82,6 @@ public enum WindowClassifier {
             return .ignored(reason: "window is full-screen")
         }
 
-        guard snapshot.isSizeSettable else {
-            return .ignored(reason: "window size is not settable")
-        }
-
         if let identifier = snapshot.identifier, !identifier.isEmpty {
             let lowered = identifier.lowercased()
             if let matched = excludedIdentifierFragments.first(where: { lowered.contains($0.lowercased()) }) {
@@ -108,6 +104,10 @@ public enum WindowClassifier {
             }
         }
 
+        guard snapshot.isSizeSettable else {
+            return .ignored(reason: "window size is not settable")
+        }
+
         if config.requireSplitGroup {
             guard snapshot.hasSplitGroup else {
                 return .ignored(reason: "missing AXSplitGroup child (non-browser Finder window)")
@@ -117,5 +117,46 @@ public enum WindowClassifier {
         }
 
         return .browserWindow
+    }
+
+    /// Returns `true` when an `.ignored` classification is likely caused by a newly created
+    /// Finder window that has not finished initializing its Accessibility hierarchy yet.
+    public static func isTransientlyUnready(
+        _ snapshot: WindowSnapshot,
+        classification: ClassificationResult
+    ) -> Bool {
+        guard case .ignored(let reason) = classification else {
+            return false
+        }
+
+        if snapshot.isMinimized || snapshot.isFullScreen {
+            return false
+        }
+
+        if reason.contains("excluded") {
+            return false
+        }
+
+        if isMissingOrUnknown(snapshot.role) || isMissingOrUnknown(snapshot.subrole) {
+            return true
+        }
+
+        if snapshot.role == "AXWindow" && snapshot.subrole == "AXStandardWindow" {
+            if !snapshot.isSizeSettable {
+                return true
+            }
+            if reason.contains("AXSplitGroup") || reason.contains("AXToolbar") {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    private static func isMissingOrUnknown(_ value: String?) -> Bool {
+        guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+            return true
+        }
+        return trimmed == "AXUnknown"
     }
 }
