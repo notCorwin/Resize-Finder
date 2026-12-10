@@ -8,6 +8,15 @@ guard CommandLine.arguments.count >= 2 else {
     exit(1)
 }
 
+let iconURL = URL(fileURLWithPath: #filePath)
+    .deletingLastPathComponent()
+    .deletingLastPathComponent()
+    .appendingPathComponent("assets/icon.svg")
+guard let icon = NSImage(contentsOf: iconURL), icon.isValid else {
+    fputs("Could not load app icon at \(iconURL.path)\n", stderr)
+    exit(1)
+}
+
 let iconsetURL = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
 try FileManager.default.createDirectory(at: iconsetURL, withIntermediateDirectories: true)
 
@@ -24,8 +33,8 @@ let specs: [(name: String, pixels: Int)] = [
     ("icon_512x512@2x.png", 1024),
 ]
 
-func renderIcon(pixels: Int) -> Data {
-    let rep = NSBitmapImageRep(
+func renderIcon(_ icon: NSImage, pixels: Int) throws -> Data {
+    guard let rep = NSBitmapImageRep(
         bitmapDataPlanes: nil,
         pixelsWide: pixels,
         pixelsHigh: pixels,
@@ -36,81 +45,25 @@ func renderIcon(pixels: Int) -> Data {
         colorSpaceName: .deviceRGB,
         bytesPerRow: 0,
         bitsPerPixel: 0
-    )!
+    ), let context = NSGraphicsContext(bitmapImageRep: rep) else {
+        throw CocoaError(.fileWriteUnknown)
+    }
 
     NSGraphicsContext.saveGraphicsState()
-    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-    let ctx = NSGraphicsContext.current!.cgContext
+    defer { NSGraphicsContext.restoreGraphicsState() }
+    NSGraphicsContext.current = context
 
-    let s = CGFloat(pixels)
-    let inset = s * 0.08
-    let rect = CGRect(x: inset, y: inset, width: s - inset * 2, height: s - inset * 2)
-    let radius = rect.width * 0.225
+    let rect = CGRect(x: 0, y: 0, width: pixels, height: pixels)
+    context.cgContext.clear(rect)
+    icon.draw(in: rect)
 
-    // Background squircle with purple-indigo gradient
-    let path = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
-    ctx.saveGState()
-    ctx.addPath(path)
-    ctx.clip()
-
-    let colors = [
-        CGColor(red: 0.49, green: 0.23, blue: 0.93, alpha: 1.0),
-        CGColor(red: 0.30, green: 0.26, blue: 0.88, alpha: 1.0),
-    ] as CFArray
-    let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0.0, 1.0])!
-    ctx.drawLinearGradient(
-        gradient,
-        start: CGPoint(x: rect.minX, y: rect.maxY),
-        end: CGPoint(x: rect.maxX, y: rect.minY),
-        options: []
-    )
-
-    // Subtle inner window frame silhouette
-    let frameInset = s * 0.20
-    let winRect = CGRect(x: frameInset, y: frameInset, width: s - frameInset * 2, height: s - frameInset * 2)
-    let winPath = CGPath(roundedRect: winRect, cornerWidth: s * 0.06, cornerHeight: s * 0.06, transform: nil)
-    ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.14))
-    ctx.addPath(winPath)
-    ctx.fillPath()
-    ctx.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.28))
-    ctx.setLineWidth(max(1.0, s * 0.015))
-    ctx.addPath(winPath)
-    ctx.strokePath()
-    ctx.restoreGState()
-
-    // Crisp diagonal expand arrows (top-left <-> bottom-right)
-    ctx.saveGState()
-    ctx.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.98))
-    ctx.setLineWidth(max(1.5, s * 0.068))
-    ctx.setLineCap(.round)
-    ctx.setLineJoin(.round)
-
-    let p1 = CGPoint(x: s * 0.31, y: s * 0.69) // top-left in CG coords
-    let p2 = CGPoint(x: s * 0.69, y: s * 0.31) // bottom-right in CG coords
-    let head = s * 0.17
-
-    // Main diagonal shaft
-    ctx.move(to: p1)
-    ctx.addLine(to: p2)
-
-    // Top-left arrowhead
-    ctx.move(to: CGPoint(x: p1.x + head, y: p1.y))
-    ctx.addLine(to: p1)
-    ctx.addLine(to: CGPoint(x: p1.x, y: p1.y - head))
-
-    // Bottom-right arrowhead
-    ctx.move(to: CGPoint(x: p2.x - head, y: p2.y))
-    ctx.addLine(to: p2)
-    ctx.addLine(to: CGPoint(x: p2.x, y: p2.y + head))
-
-    ctx.strokePath()
-    ctx.restoreGState()
-
-    NSGraphicsContext.restoreGraphicsState()
-    return rep.representation(using: .png, properties: [:])!
+    guard let data = rep.representation(using: .png, properties: [:]) else {
+        throw CocoaError(.fileWriteUnknown)
+    }
+    return data
 }
 
 for spec in specs {
-    let data = renderIcon(pixels: spec.pixels)
+    let data = try renderIcon(icon, pixels: spec.pixels)
     try data.write(to: iconsetURL.appendingPathComponent(spec.name))
 }
