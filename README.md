@@ -42,7 +42,7 @@
 │       └── ResizeFinderCoreTests.swift             # 配置、几何布局与窗口分类单元测试
 ├── config/
 │   └── config.example.json                         # 示例配置文件
-├── install.sh                                      # 一键从源码编译并安装/卸载脚本
+├── install.sh                                      # 一键安装/卸载脚本（默认下载预编译包，支持 --from-source）
 └── scripts/
     ├── generate-icon.swift                         # 生成 macOS AppIcon.icns
     ├── build-app.sh                                # 在 dist/ 下编译打包 ResizeFinder.app
@@ -63,19 +63,13 @@ sh scripts/build-app.sh
 
 ## 安装与使用
 
-一键从源码编译并安装到 `/Applications`（需要 Xcode Command Line Tools，如未安装可先运行 `xcode-select --install`）：
+一键安装到 `/Applications`（自动下载对应预编译包并校验 SHA-256，无需安装 Xcode 或其他开发工具）：
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/notCorwin/Resize-Finder/main/install.sh | bash
 ```
 
-或在本地仓库中直接运行：
-
-```bash
-./install.sh
-```
-
-更多选项（指定版本、安装目录、不自动启动或卸载）可查看 `./install.sh --help`。
+如需指定版本、更换安装目录、从源码本地编译（`--from-source`）或静默安装，可运行 `curl -fsSL https://raw.githubusercontent.com/notCorwin/Resize-Finder/main/install.sh | bash -s -- --help` 查看全部选项。
 
 首次打开后的引导流程：
 1. 点击 **「立即授权」**，系统会主动弹窗并将 `Resize Finder` 自动加入 **隐私与安全性 → 辅助功能** 列表，开启开关即可（无需手动查找 `.app`）。

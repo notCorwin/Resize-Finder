@@ -5,8 +5,11 @@ REPO_OWNER="notCorwin"
 REPO_NAME="Resize-Finder"
 DEFAULT_BRANCH="main"
 REPO_URL="https://github.com/${REPO_OWNER}/${REPO_NAME}.git"
+RELEASE_BASE_URL="https://github.com/${REPO_OWNER}/${REPO_NAME}/releases"
 
 APP_NAME="ResizeFinder"
+ARCHIVE_NAME="${APP_NAME}.tar.gz"
+CHECKSUM_NAME="${ARCHIVE_NAME}.sha256"
 BIN_NAME="resize-finder"
 DISPLAY_NAME="Resize Finder"
 BUNDLE_ID="com.resizefinder.app"
@@ -21,6 +24,7 @@ USER_UID="$(id -u)"
 
 INSTALL_DIR="${INSTALL_DIR:-/Applications}"
 VERSION=""
+FROM_SOURCE=0
 LAUNCH_APP=1
 UNINSTALL=0
 PURGE_CONFIG=0
@@ -45,13 +49,14 @@ usage() {
 ${DISPLAY_NAME} installer
 
 Usage:
-  ./install.sh [options]
   curl -fsSL https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/${DEFAULT_BRANCH}/install.sh | bash
   curl -fsSL https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/${DEFAULT_BRANCH}/install.sh | bash -s -- [options]
+  ./install.sh [options]
 
 Options:
-  --version <ref>        Build and install a specific git tag or branch (e.g. v1.0.0)
+  --version <ver>        Install a specific release version (e.g. v1.0.0)
   --dir <path>           Target Applications directory (default: /Applications)
+  --from-source          Build from source locally (requires Xcode Command Line Tools)
   --no-launch            Install without launching ${DISPLAY_NAME} afterwards
   --uninstall            Quit and remove ${APP_NAME}.app from the target directory
   --purge-config         With --uninstall, also remove ~/.config/resize-finder and preferences
@@ -59,8 +64,8 @@ Options:
 
 Environment variables:
   INSTALL_DIR            Default target directory (overridden by --dir)
-  CODESIGN_IDENTITY      Optional codesign identity when building from source
-  BUILD_ARCHS            Optional architectures passed to scripts/build-app.sh
+  CODESIGN_IDENTITY      Optional codesign identity when using --from-source
+  BUILD_ARCHS            Optional architectures passed to scripts/build-app.sh (--from-source)
 EOF
 }
 
@@ -92,6 +97,10 @@ parse_args() {
             --dir=*|--install-dir=*)
                 INSTALL_DIR="${1#*=}"
                 [[ -n "$INSTALL_DIR" ]] || die "--dir requires a non-empty value"
+                shift
+                ;;
+            --from-source|--source)
+                FROM_SOURCE=1
                 shift
                 ;;
             --no-launch|--no-open)
@@ -132,6 +141,15 @@ check_macos() {
 
 require_cmd() {
     command -v "$1" >/dev/null 2>&1 || die "Required command '$1' not found.${2:+ $2}"
+}
+
+normalize_release_tag() {
+    local v="$1"
+    if [[ "$v" == v* ]]; then
+        printf '%s\n' "$v"
+    else
+        printf 'v%s\n' "$v"
+    fi
 }
 
 detect_local_repo() {
@@ -273,7 +291,6 @@ install_app_bundle() {
     run_privileged "$use_sudo" xattr -dr com.apple.quarantine "$target_app" 2>/dev/null || true
 
     # Only reset TCC Accessibility when signature is ad-hoc (cdhash-bound) or signing identity changed.
-    # When signed with a stable certificate and unchanged requirement, macOS preserves permission automatically.
     local need_tcc_reset=0
     case "$new_req" in
         *cdhash*)
@@ -284,8 +301,6 @@ install_app_bundle() {
             if [[ -n "$old_req" && "$old_req" != "$new_req" ]]; then
                 need_tcc_reset=1
                 info "Code-signing identity changed: clearing previous Accessibility entry once."
-            else
-                info "Stable code signature unchanged: existing Accessibility permission will be preserved."
             fi
             ;;
     esac
@@ -358,7 +373,55 @@ uninstall_app() {
     info "Uninstalled ${DISPLAY_NAME}."
 }
 
+install_from_release() {
+    require_cmd curl
+    require_cmd tar
+    require_cmd ditto
+
+    local download_base label
+    if [[ -n "$VERSION" ]]; then
+        local tag
+        tag="$(normalize_release_tag "$VERSION")"
+        download_base="${RELEASE_BASE_URL}/download/${tag}"
+        label="${tag}"
+    else
+        download_base="${RELEASE_BASE_URL}/latest/download"
+        label="latest release"
+    fi
+
+    TMP_DIR="$(mktemp -d)"
+    local archive_path="${TMP_DIR}/${ARCHIVE_NAME}"
+    local checksum_path="${TMP_DIR}/${CHECKSUM_NAME}"
+    local extract_dir="${TMP_DIR}/extract"
+    mkdir -p "$extract_dir"
+
+    info "Downloading ${DISPLAY_NAME} (${label})..."
+    if ! curl -fsSL --retry 3 --retry-delay 1 -o "$archive_path" "${download_base}/${ARCHIVE_NAME}"; then
+        die "Failed to download ${download_base}/${ARCHIVE_NAME}. Check the version or try --from-source."
+    fi
+
+    if command -v shasum >/dev/null 2>&1 && curl -fsSL -o "$checksum_path" "${download_base}/${CHECKSUM_NAME}" 2>/dev/null; then
+        local expected actual
+        expected="$(awk 'NR==1 { print $1 }' "$checksum_path")"
+        actual="$(shasum -a 256 "$archive_path" | awk '{ print $1 }')"
+        if [[ -n "$expected" && "$expected" != "$actual" ]]; then
+            die "SHA-256 checksum mismatch for ${ARCHIVE_NAME} (expected ${expected}, got ${actual})."
+        fi
+        info "Verified SHA-256 checksum."
+    fi
+
+    info "Extracting ${ARCHIVE_NAME}..."
+    tar -xzf "$archive_path" -C "$extract_dir"
+
+    local app_path="${extract_dir}/${APP_NAME}.app"
+    [[ -d "$app_path" ]] || die "Expected ${APP_NAME}.app inside ${ARCHIVE_NAME}."
+    install_app_bundle "$app_path"
+}
+
 install_from_source() {
+    if ! xcode-select -p >/dev/null 2>&1; then
+        die "Xcode Command Line Tools are required for --from-source. Install them with: xcode-select --install"
+    fi
     require_cmd swift "Install Xcode Command Line Tools with: xcode-select --install"
     require_cmd iconutil
     require_cmd codesign
@@ -396,7 +459,11 @@ main() {
         exit 0
     fi
 
-    install_from_source
+    if [[ "$FROM_SOURCE" -eq 1 ]]; then
+        install_from_source
+    else
+        install_from_release
+    fi
 }
 
 main "$@"
