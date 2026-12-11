@@ -107,14 +107,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let size = NSSize(width: 540, height: initialHeight)
         let win = NSWindow(
             contentRect: NSRect(origin: .zero, size: size),
-            styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
+            styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered, defer: false
         )
         window = win
         win.contentViewController = hosting
         win.title = "Resize Finder"
-        win.titleVisibility = .hidden
-        win.titlebarAppearsTransparent = true
         win.isMovableByWindowBackground = true
         win.isReleasedWhenClosed = false
         win.collectionBehavior = [.managed, .moveToActiveSpace]
@@ -130,14 +128,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard contentHeight > 0 else { return }
         self.contentHeight = contentHeight
         guard let win = window else { return }
-        let targetHeight = ceil(contentHeight)
+        let contentSize = NSSize(width: 540, height: ceil(contentHeight))
+        let targetSize = win.frameRect(forContentRect: NSRect(origin: .zero, size: contentSize)).size
         let current = win.frame
-        guard abs(current.height - targetHeight) > 0.5 || abs(current.width - 540) > 0.5 else { return }
-        var originY = current.maxY - targetHeight
+        guard abs(current.height - targetSize.height) > 0.5 || abs(current.width - targetSize.width) > 0.5 else { return }
+        var originY = current.maxY - targetSize.height
         if let visible = (win.screen ?? NSScreen.main)?.visibleFrame {
-            originY = max(visible.minY, min(originY, visible.maxY - targetHeight))
+            originY = max(visible.minY, min(originY, visible.maxY - targetSize.height))
         }
-        let newFrame = NSRect(x: current.origin.x, y: originY, width: 540, height: targetHeight)
+        let newFrame = NSRect(origin: NSPoint(x: current.origin.x, y: originY), size: targetSize)
         win.setFrame(newFrame, display: true, animate: animated && win.isVisible)
     }
 

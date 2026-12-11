@@ -25,7 +25,6 @@ struct MainAppView: View {
         }
         .animation(.spring(response: 0.28, dampingFraction: 0.86), value: state.captureFeedback)
         .background(Color(nsColor: .windowBackgroundColor))
-        .ignoresSafeArea(.container, edges: .top)
     }
 }
 
@@ -46,7 +45,7 @@ private struct OnboardingView: View {
                             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                .padding(.top, 36).padding(.bottom, 2)
+                .padding(.top, 16).padding(.bottom, 2)
 
                 surfaceCard {
                     HStack(spacing: 12) {
@@ -124,11 +123,6 @@ private struct SettingsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Text("Resize Finder")
-                .font(.title3.weight(.semibold))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 20).padding(.top, 36).padding(.bottom, 14)
-
             if !state.isAccessibilityTrusted {
                 HStack(spacing: 10) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
@@ -177,11 +171,11 @@ private struct SettingsView: View {
             HStack(spacing: 12) {
                 Button("退出应用") { state.quitApp() }.buttonStyle(.bordered).controlSize(.regular)
                 Spacer()
-                Text("关闭窗口后静默后台运行").font(.callout).foregroundStyle(.secondary)
                 Button("转入后台运行") { state.hideToBackground() }.buttonStyle(.borderedProminent).controlSize(.regular)
             }
             .padding(.horizontal, 20).padding(.vertical, 12).background(.bar)
         }
+        .padding(.top, 14)
     }
 }
 
