@@ -69,7 +69,7 @@ private struct OnboardingView: View {
                             resetSizeButton(state: state, mode: .fixed)
                         }
                         HStack {
-                            sizeStepperPair(sizing: $state.config.sizing, mode: .fixed, spacing: 14, showMultiply: false)
+                            sizeFieldPair(sizing: $state.config.sizing, mode: .fixed, spacing: 14, showMultiply: false)
                             Spacer()
                         }
                         .padding(.leading, 36)
@@ -142,7 +142,7 @@ private struct SettingsView: View {
                     rowDivider
                     settingsRow("目标尺寸") {
                         HStack(spacing: 10) {
-                            sizeStepperPair(sizing: $state.config.sizing, mode: mode)
+                            sizeFieldPair(sizing: $state.config.sizing, mode: mode)
                             resetSizeButton(state: state, mode: mode)
                         }
                         .id(mode)
@@ -315,21 +315,20 @@ private extension View {
     Binding(get: { (ratio.wrappedValue * 100).rounded() }, set: { ratio.wrappedValue = $0 / 100 })
 }
 
-@MainActor @ViewBuilder private func sizeStepperPair(
+@MainActor @ViewBuilder private func sizeFieldPair(
     sizing: Binding<SizingConfig>, mode: SizingMode, spacing: CGFloat = 10, showMultiply: Bool = true
 ) -> some View {
     let fixed = mode == .fixed
     let suffix = fixed ? "px" : "%"
-    let step: Double = fixed ? 20 : 5
     HStack(spacing: spacing) {
-        CompactNumberStepper(
+        CompactNumberField(
             prefix: "宽", suffix: suffix, value: fixed ? sizing.width : percentBinding(for: sizing.widthRatio),
-            range: fixed ? 640...4096 : 35...100, step: step
+            range: fixed ? 640...4096 : 35...100
         )
         if showMultiply { Text("×").font(.callout).foregroundStyle(.tertiary) }
-        CompactNumberStepper(
+        CompactNumberField(
             prefix: "高", suffix: suffix, value: fixed ? sizing.height : percentBinding(for: sizing.heightRatio),
-            range: fixed ? 420...2560 : 35...100, step: step
+            range: fixed ? 420...2560 : 35...100
         )
     }
 }
@@ -378,19 +377,18 @@ private struct ToastBubble: View {
     }
 }
 
-private struct CompactNumberStepper: View {
-    var prefix: String? = nil, suffix: String? = nil
+private struct CompactNumberField: View {
+    let prefix: String
+    let suffix: String
     @Binding var value: Double
     let range: ClosedRange<Double>
-    var step: Double = 20, fieldWidth: CGFloat = 58
 
     var body: some View {
         HStack(spacing: 5) {
-            if let prefix { Text(prefix).font(.callout).foregroundStyle(.secondary).fixedSize() }
+            Text(prefix).font(.callout).foregroundStyle(.secondary).fixedSize()
             TextField("", value: Binding(get: { Int(value.rounded()) }, set: { value = min(max(Double($0), range.lowerBound), range.upperBound) }), format: .number.grouping(.never))
-                .labelsHidden().textFieldStyle(.roundedBorder).multilineTextAlignment(.trailing).monospacedDigit().frame(width: fieldWidth)
-            if let suffix { Text(suffix).font(.callout).foregroundStyle(.secondary).fixedSize() }
-            Stepper("", value: $value, in: range, step: step).labelsHidden().fixedSize()
+                .labelsHidden().textFieldStyle(.roundedBorder).multilineTextAlignment(.center).monospacedDigit().frame(width: 58)
+            Text(suffix).font(.callout).foregroundStyle(.secondary).fixedSize()
         }
         .fixedSize()
     }
