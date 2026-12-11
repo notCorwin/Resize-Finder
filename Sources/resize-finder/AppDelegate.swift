@@ -96,18 +96,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func ensureMainWindow() -> NSWindow {
         if let existing = window { return existing }
-        let size = NSSize(width: 540, height: state.hasCompletedOnboarding ? 675 : 660)
+        let hosting = NSHostingController(rootView: MainAppView(state: state) { [weak self] height in
+            self?.resizeWindowToContentHeight(height, animated: true)
+        })
+        hosting.sizingOptions = []
+        let initialSize = hosting.view.fittingSize
+        let size = NSSize(width: 540, height: max(200, ceil(initialSize.height)))
         let win = NSWindow(
             contentRect: NSRect(origin: .zero, size: size),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
             backing: .buffered, defer: false
         )
-        win.contentViewController = NSHostingController(rootView: MainAppView(state: state))
+        win.contentViewController = hosting
         win.title = "Resize Finder"
         win.titleVisibility = .hidden
         win.titlebarAppearsTransparent = true
         win.isMovableByWindowBackground = true
-        win.contentMinSize = NSSize(width: 500, height: 520)
         win.isReleasedWhenClosed = false
         win.collectionBehavior = [.managed, .moveToActiveSpace]
         win.delegate = self
@@ -116,6 +120,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         hasPositionedWindow = true
         window = win
         return win
+    }
+
+    private func resizeWindowToContentHeight(_ contentHeight: CGFloat, animated: Bool) {
+        guard let win = window, contentHeight > 0 else { return }
+        let targetHeight = ceil(contentHeight)
+        let current = win.frame
+        guard abs(current.height - targetHeight) > 0.5 || abs(current.width - 540) > 0.5 else { return }
+        var originY = current.maxY - targetHeight
+        if let visible = (win.screen ?? NSScreen.main)?.visibleFrame {
+            originY = max(visible.minY, min(originY, visible.maxY - targetHeight))
+        }
+        let newFrame = NSRect(x: current.origin.x, y: originY, width: 540, height: targetHeight)
+        win.setFrame(newFrame, display: true, animate: animated && win.isVisible)
     }
 
     private func centerWindow(_ win: NSWindow) {

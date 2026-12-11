@@ -11,14 +11,17 @@ private struct SizePreset: Identifiable {
 
 struct MainAppView: View {
     @ObservedObject var state: AppState
+    var onContentHeightChange: ((CGFloat) -> Void)? = nil
 
     var body: some View {
-        ZStack(alignment: .bottom) {
-            Group {
-                if state.hasCompletedOnboarding { SettingsView(state: state) }
-                else { OnboardingView(state: state) }
-            }
-
+        Group {
+            if state.hasCompletedOnboarding { SettingsView(state: state) }
+            else { OnboardingView(state: state) }
+        }
+        .frame(width: 540)
+        .fixedSize(horizontal: false, vertical: true)
+        .onHeightChange { onContentHeightChange?($0) }
+        .overlay(alignment: .bottom) {
             if let feedback = state.captureFeedback {
                 ToastBubble(feedback: feedback) { state.dismissCaptureFeedback() }
                     .padding(.horizontal, 20)
@@ -27,8 +30,8 @@ struct MainAppView: View {
             }
         }
         .animation(.spring(response: 0.28, dampingFraction: 0.86), value: state.captureFeedback)
-        .frame(minWidth: 500, maxWidth: .infinity, minHeight: 500, maxHeight: .infinity)
         .background(Color(nsColor: .windowBackgroundColor))
+        .ignoresSafeArea(.container, edges: .top)
     }
 }
 
@@ -40,75 +43,73 @@ private struct OnboardingView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack(spacing: 14) {
-                        appBadgeIcon(size: 48)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("欢迎使用 Resize Finder").font(.title2.weight(.semibold))
-                            Text("自动统一新打开 Finder 窗口的尺寸与位置，设置完成后静默在后台运行。")
-                                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                        }
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 14) {
+                    appBadgeIcon(size: 48)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("欢迎使用 Resize Finder").font(.title2.weight(.semibold))
+                        Text("自动统一新打开 Finder 窗口的尺寸与位置，设置完成后静默在后台运行。")
+                            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
-                    .padding(.top, 30).padding(.bottom, 2)
+                }
+                .padding(.top, 36).padding(.bottom, 2)
 
-                    surfaceCard {
-                        HStack(spacing: 12) {
-                            stepBadge(1, done: state.isAccessibilityTrusted)
-                            stepCopy("授予辅助功能权限", state.isAccessibilityTrusted ? "已获得权限并自动连接 Finder，新窗口将立即生效。" : "点击授权后系统会自动把应用加入列表，只需打开开关即可。")
-                            Spacer(minLength: 8)
-                            if state.isAccessibilityTrusted {
-                                Text("已就绪").font(.callout.weight(.medium)).padding(.horizontal, 10).padding(.vertical, 4)
-                                    .background(Color.green.opacity(0.14), in: Capsule()).foregroundStyle(.green)
-                            } else {
-                                permissionButtons("立即授权", state: state)
-                            }
-                        }
-                    }
-
-                    surfaceCard {
-                        VStack(alignment: .leading, spacing: 10) {
-                            HStack(spacing: 12) {
-                                stepBadge(2, done: true)
-                                Text("设置默认窗口尺寸").font(.headline)
-                                Spacer()
-                                resetSizeButton(state: state)
-                            }
-                            HStack {
-                                sizeStepperPair(width: $state.config.sizing.width, height: $state.config.sizing.height, suffix: "pt", spacing: 14, showMultiply: false)
-                                Spacer()
-                            }
-                            .padding(.leading, 36)
-                            if !state.openFinderWindows.isEmpty {
-                                VStack(spacing: 6) {
-                                    ForEach(state.openFinderWindows) { win in
-                                        HStack(spacing: 8) {
-                                            Image(systemName: "folder.fill").font(.system(size: 12)).foregroundStyle(Color.accentColor.opacity(0.85))
-                                            Text(win.title).font(.callout).lineLimit(1).truncationMode(.middle)
-                                            Spacer(minLength: 8)
-                                            Text(verbatim: "\(win.width) × \(win.height)").font(.callout.monospacedDigit()).foregroundStyle(.secondary).fixedSize()
-                                            Button("应用") { state.applyOpenFinderWindow(win) }.buttonStyle(.bordered).controlSize(.regular).fixedSize()
-                                        }
-                                    }
-                                }
-                                .padding(.leading, 36)
-                                .padding(.top, 2)
-                            }
-                        }
-                    }
-
-                    surfaceCard {
-                        HStack(spacing: 12) {
-                            stepBadge(3, done: wantLaunchAtLogin)
-                            Toggle(isOn: $wantLaunchAtLogin) {
-                                stepCopy("开机自动在后台运行", "不占菜单栏、不占程序坞，随时从「应用程序」或聚焦搜索重新打开。")
-                            }
-                            .toggleStyle(.switch)
+                surfaceCard {
+                    HStack(spacing: 12) {
+                        stepBadge(1, done: state.isAccessibilityTrusted)
+                        stepCopy("授予辅助功能权限", state.isAccessibilityTrusted ? "已获得权限并自动连接 Finder，新窗口将立即生效。" : "点击授权后系统会自动把应用加入列表，只需打开开关即可。")
+                        Spacer(minLength: 8)
+                        if state.isAccessibilityTrusted {
+                            Text("已就绪").font(.callout.weight(.medium)).padding(.horizontal, 10).padding(.vertical, 4)
+                                .background(Color.green.opacity(0.14), in: Capsule()).foregroundStyle(.green)
+                        } else {
+                            permissionButtons("立即授权", state: state)
                         }
                     }
                 }
-                .padding(.horizontal, 22).padding(.bottom, 16)
+
+                surfaceCard {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 12) {
+                            stepBadge(2, done: true)
+                            Text("设置默认窗口尺寸").font(.headline)
+                            Spacer()
+                            resetSizeButton(state: state)
+                        }
+                        HStack {
+                            sizeStepperPair(width: $state.config.sizing.width, height: $state.config.sizing.height, suffix: "pt", spacing: 14, showMultiply: false)
+                            Spacer()
+                        }
+                        .padding(.leading, 36)
+                        if !state.openFinderWindows.isEmpty {
+                            VStack(spacing: 6) {
+                                ForEach(state.openFinderWindows) { win in
+                                    HStack(spacing: 8) {
+                                        Image(systemName: "folder.fill").font(.system(size: 12)).foregroundStyle(Color.accentColor.opacity(0.85))
+                                        Text(win.title).font(.callout).lineLimit(1).truncationMode(.middle)
+                                        Spacer(minLength: 8)
+                                        Text(verbatim: "\(win.width) × \(win.height)").font(.callout.monospacedDigit()).foregroundStyle(.secondary).fixedSize()
+                                        Button("应用") { state.applyOpenFinderWindow(win) }.buttonStyle(.bordered).controlSize(.regular).fixedSize()
+                                    }
+                                }
+                            }
+                            .padding(.leading, 36)
+                            .padding(.top, 2)
+                        }
+                    }
+                }
+
+                surfaceCard {
+                    HStack(spacing: 12) {
+                        stepBadge(3, done: wantLaunchAtLogin)
+                        Toggle(isOn: $wantLaunchAtLogin) {
+                            stepCopy("开机自动在后台运行", "不占菜单栏、不占程序坞，随时从「应用程序」或聚焦搜索重新打开。")
+                        }
+                        .toggleStyle(.switch)
+                    }
+                }
             }
+            .padding(.horizontal, 22).padding(.bottom, 16)
             Divider()
             HStack {
                 Label(state.isAccessibilityTrusted ? "一切就绪" : "授权后立即生效", systemImage: state.isAccessibilityTrusted ? "checkmark.circle.fill" : "info.circle")
@@ -149,7 +150,7 @@ private struct SettingsView: View {
                     Toggle("启用", isOn: $state.config.enabled).toggleStyle(.switch).labelsHidden().help("开启或暂停自动调整新 Finder 窗口尺寸")
                 }
             }
-            .padding(.horizontal, 20).padding(.top, 30).padding(.bottom, 14)
+            .padding(.horizontal, 20).padding(.top, 36).padding(.bottom, 14)
 
             if !state.isAccessibilityTrusted {
                 HStack(spacing: 10) {
@@ -164,64 +165,60 @@ private struct SettingsView: View {
                 .padding(.horizontal, 20).padding(.bottom, 12)
             }
 
-            ScrollView {
-                VStack(spacing: 14) {
-                    settingsSection("窗口尺寸", icon: "arrow.up.left.and.arrow.down.right") {
-                        segmentedRow("尺寸模式", selection: $state.config.sizing.mode, first: ("固定像素", SizingMode.fixed), second: ("屏幕比例", SizingMode.ratio))
-                        if state.config.sizing.mode == .fixed {
-                            rowDivider
-                            settingsRow("目标尺寸") {
-                                HStack(spacing: 10) {
-                                    sizeStepperPair(width: $state.config.sizing.width, height: $state.config.sizing.height)
-                                    resetSizeButton(state: state)
-                                }
-                            }
-                            openFinderWindowsRows(state: state)
-                        } else {
-                            rowDivider; ratioSliderRow("宽度比例", value: $state.config.sizing.widthRatio)
-                            rowDivider; ratioSliderRow("高度比例", value: $state.config.sizing.heightRatio)
-                        }
-                    }
-
-                    settingsSection("窗口位置", icon: "macwindow") {
-                        toggleRow("总是居中 Finder 窗口", isOn: $state.config.placement.alwaysCenter)
-                    }
-
-                    settingsSection("文件选择窗口（打开 / 存储）", icon: "folder.badge.gearshape") {
-                        toggleRow("自动调整各应用的文件选择框", isOn: $state.config.fileDialogs.enabled)
-                        if state.config.fileDialogs.enabled {
-                            rowDivider
-                            segmentedRow("尺寸策略", selection: $state.config.fileDialogs.useSameSizeAsFinder, first: ("独立尺寸", false), second: ("跟随 Finder", true))
-                            if !state.config.fileDialogs.useSameSizeAsFinder {
-                                rowDivider
-                                settingsRow("目标尺寸") { sizeStepperPair(width: $state.config.fileDialogs.width, height: $state.config.fileDialogs.height) }
-                                rowDivider
-                                settingsRow("快捷预设") {
-                                    HStack(spacing: 6) {
-                                        presetChipRow(fileDialogPresets, selectedWidth: state.config.fileDialogs.width, selectedHeight: state.config.fileDialogs.height, onSelect: state.applyFileDialogPreset)
-                                    }
-                                }
+            VStack(spacing: 14) {
+                settingsSection("窗口尺寸", icon: "arrow.up.left.and.arrow.down.right") {
+                    segmentedRow("尺寸模式", selection: $state.config.sizing.mode, first: ("固定像素", SizingMode.fixed), second: ("屏幕比例", SizingMode.ratio))
+                    if state.config.sizing.mode == .fixed {
+                        rowDivider
+                        settingsRow("目标尺寸") {
+                            HStack(spacing: 10) {
+                                sizeStepperPair(width: $state.config.sizing.width, height: $state.config.sizing.height)
+                                resetSizeButton(state: state)
                             }
                         }
-                    }
-
-                    settingsSection("后台与启动", icon: "power") {
-                        toggleRow("登录 macOS 时自动在后台启动", isOn: Binding(get: { state.launchAtLoginEnabled }, set: { state.setLaunchAtLogin($0) }))
-                        if let note = state.launchAtLoginStatusNote { cardNoticeRow(note, color: .orange) }
-                        if let event = state.lastResizeEvent {
-                            rowDivider
-                            settingsRow("最近调整") {
-                                Text("「\(event.title)」 \(Int(event.fromFrame.width))×\(Int(event.fromFrame.height)) → \(Int(event.toFrame.width))×\(Int(event.toFrame.height))")
-                                    .font(.callout.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                            }
-                        }
-                        if let err = state.saveError { cardNoticeRow("保存配置失败：\(err)", color: .red) }
+                        openFinderWindowsRows(state: state)
+                    } else {
+                        rowDivider; ratioSliderRow("宽度比例", value: $state.config.sizing.widthRatio)
+                        rowDivider; ratioSliderRow("高度比例", value: $state.config.sizing.heightRatio)
                     }
                 }
-                .padding(.horizontal, 20).padding(.bottom, 16)
-                .animation(.spring(response: 0.22, dampingFraction: 0.88), value: state.config)
-                .animation(.spring(response: 0.22, dampingFraction: 0.88), value: state.openFinderWindows.map(\.id))
+
+                settingsSection("窗口位置", icon: "macwindow") {
+                    toggleRow("总是居中 Finder 窗口", isOn: $state.config.placement.alwaysCenter)
+                }
+
+                settingsSection("文件选择窗口（打开 / 存储）", icon: "folder.badge.gearshape") {
+                    toggleRow("自动调整各应用的文件选择框", isOn: $state.config.fileDialogs.enabled)
+                    if state.config.fileDialogs.enabled {
+                        rowDivider
+                        segmentedRow("尺寸策略", selection: $state.config.fileDialogs.useSameSizeAsFinder, first: ("独立尺寸", false), second: ("跟随 Finder", true))
+                        if !state.config.fileDialogs.useSameSizeAsFinder {
+                            rowDivider
+                            settingsRow("目标尺寸") { sizeStepperPair(width: $state.config.fileDialogs.width, height: $state.config.fileDialogs.height) }
+                            rowDivider
+                            settingsRow("快捷预设") {
+                                HStack(spacing: 6) {
+                                    presetChipRow(fileDialogPresets, selectedWidth: state.config.fileDialogs.width, selectedHeight: state.config.fileDialogs.height, onSelect: state.applyFileDialogPreset)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                settingsSection("后台与启动", icon: "power") {
+                    toggleRow("登录 macOS 时自动在后台启动", isOn: Binding(get: { state.launchAtLoginEnabled }, set: { state.setLaunchAtLogin($0) }))
+                    if let note = state.launchAtLoginStatusNote { cardNoticeRow(note, color: .orange) }
+                    if let event = state.lastResizeEvent {
+                        rowDivider
+                        settingsRow("最近调整") {
+                            Text("「\(event.title)」 \(Int(event.fromFrame.width))×\(Int(event.fromFrame.height)) → \(Int(event.toFrame.width))×\(Int(event.toFrame.height))")
+                                .font(.callout.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                        }
+                    }
+                    if let err = state.saveError { cardNoticeRow("保存配置失败：\(err)", color: .red) }
+                }
             }
+            .padding(.horizontal, 20).padding(.bottom, 16)
             Divider()
             HStack(spacing: 12) {
                 Button("退出应用") { state.quitApp() }.buttonStyle(.bordered).controlSize(.regular)
@@ -250,6 +247,23 @@ private extension View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         return background(Color(nsColor: .controlBackgroundColor), in: shape)
             .overlay(shape.strokeBorder(Color(nsColor: .separatorColor).opacity(0.45), lineWidth: 1))
+    }
+
+    @ViewBuilder
+    func onHeightChange(_ perform: @escaping (CGFloat) -> Void) -> some View {
+        background(
+            GeometryReader { geo in
+                if #available(macOS 14.0, *) {
+                    Color.clear
+                        .onAppear { perform(geo.size.height) }
+                        .onChange(of: geo.size.height) { _, newValue in perform(newValue) }
+                } else {
+                    Color.clear
+                        .onAppear { perform(geo.size.height) }
+                        .onChange(of: geo.size.height) { perform($0) }
+                }
+            }
+        )
     }
 }
 
