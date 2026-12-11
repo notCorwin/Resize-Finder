@@ -110,7 +110,8 @@ private struct ScreenLayoutPreview: View {
                 Text("·")
                 Text(summary)
             }
-            .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+            .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+            .lineLimit(1).minimumScaleFactor(0.9)
         }
     }
 
@@ -138,8 +139,9 @@ private struct ScreenLayoutPreview: View {
                 }
             }
             .padding(.leading, 5).padding(.top, 4)
-            if let label, width >= 66, height >= 36 {
-                Text(label).font(.system(size: 10, weight: .semibold, design: .rounded).monospacedDigit())
+            if let label, width >= 70, height >= 36 {
+                Text(label).font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
+                    .lineLimit(1).minimumScaleFactor(0.85)
                     .foregroundStyle(paused ? .secondary : .primary)
                     .padding(.horizontal, 6).padding(.vertical, 2)
                     .background(.ultraThinMaterial, in: Capsule())
@@ -169,7 +171,7 @@ private struct OnboardingView: View {
                         VStack(alignment: .leading, spacing: 3) {
                             Text("欢迎使用 Resize Finder").font(.title2.weight(.semibold))
                             Text("自动统一新打开 Finder 窗口的尺寸与位置，设置完成后静默在后台运行。")
-                                .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         }
                     }
                     .padding(.top, 30).padding(.bottom, 2)
@@ -182,7 +184,7 @@ private struct OnboardingView: View {
                             stepCopy("授予辅助功能权限", state.isAccessibilityTrusted ? "已获得权限并自动连接 Finder，新窗口将立即生效。" : "点击授权后系统会自动把应用加入列表，只需打开开关即可。")
                             Spacer(minLength: 8)
                             if state.isAccessibilityTrusted {
-                                Text("已就绪").font(.caption.weight(.medium)).padding(.horizontal, 10).padding(.vertical, 4)
+                                Text("已就绪").font(.callout.weight(.medium)).padding(.horizontal, 10).padding(.vertical, 4)
                                     .background(Color.green.opacity(0.14), in: Capsule()).foregroundStyle(.green)
                             } else {
                                 permissionButtons("立即授权", state: state)
@@ -209,7 +211,7 @@ private struct OnboardingView: View {
                                 Spacer()
                             }
                             .padding(.leading, 36)
-                            if let feedback = state.captureFeedback { Text(feedback).font(.caption).foregroundStyle(.secondary).padding(.leading, 36) }
+                            if let feedback = state.captureFeedback { Text(feedback).font(.callout).foregroundStyle(.secondary).padding(.leading, 36) }
                         }
                     }
 
@@ -228,7 +230,7 @@ private struct OnboardingView: View {
             Divider()
             HStack {
                 Label(state.isAccessibilityTrusted ? "一切就绪" : "授权后立即生效", systemImage: state.isAccessibilityTrusted ? "checkmark.circle.fill" : "info.circle")
-                    .font(.caption).foregroundStyle(state.isAccessibilityTrusted ? .green : .secondary)
+                    .font(.callout).foregroundStyle(state.isAccessibilityTrusted ? .green : .secondary)
                 Spacer()
                 Button("完成并转入后台运行") { state.completeOnboarding(enableLaunchAtLogin: wantLaunchAtLogin) }
                     .buttonStyle(.borderedProminent).controlSize(.large)
@@ -256,12 +258,12 @@ private struct SettingsView: View {
                     Text("Resize Finder").font(.title3.weight(.semibold))
                     HStack(spacing: 6) {
                         Circle().fill(statusColor).frame(width: 7, height: 7).shadow(color: statusColor.opacity(0.6), radius: 3)
-                        Text(statusText).font(.caption).foregroundStyle(.secondary)
+                        Text(statusText).font(.callout).foregroundStyle(.secondary)
                     }
                 }
                 Spacer()
                 HStack(spacing: 8) {
-                    Text(state.config.enabled ? "已启用" : "已暂停").font(.caption.weight(.medium)).foregroundStyle(state.config.enabled ? .primary : .secondary)
+                    Text(state.config.enabled ? "已启用" : "已暂停").font(.callout.weight(.medium)).foregroundStyle(state.config.enabled ? .primary : .secondary)
                     Toggle("启用", isOn: $state.config.enabled).toggleStyle(.switch).labelsHidden().help("开启或暂停自动调整新 Finder 窗口尺寸")
                 }
             }
@@ -270,7 +272,7 @@ private struct SettingsView: View {
             if !state.isAccessibilityTrusted {
                 HStack(spacing: 10) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                    Text("尚未授予辅助功能权限，无法监听 Finder 窗口。").font(.caption)
+                    Text("尚未授予辅助功能权限，无法监听 Finder 窗口。").font(.callout).fixedSize(horizontal: false, vertical: true)
                     Spacer()
                     permissionButtons("请求授权", state: state)
                 }
@@ -352,7 +354,7 @@ private struct SettingsView: View {
                             rowDivider
                             settingsRow("最近调整") {
                                 Text("「\(event.title)」 \(Int(event.fromFrame.width))×\(Int(event.fromFrame.height)) → \(Int(event.toFrame.width))×\(Int(event.toFrame.height))")
-                                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                                    .font(.callout.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                             }
                         }
                         if let err = state.saveError { cardNoticeRow("保存配置失败：\(err)", color: .red) }
@@ -365,7 +367,7 @@ private struct SettingsView: View {
             HStack(spacing: 12) {
                 Button("退出应用") { state.quitApp() }.buttonStyle(.bordered).controlSize(.regular)
                 Spacer()
-                Text("关闭窗口后静默后台运行").font(.caption).foregroundStyle(.secondary)
+                Text("关闭窗口后静默后台运行").font(.callout).foregroundStyle(.secondary)
                 Button("转入后台运行") { state.hideToBackground() }.buttonStyle(.borderedProminent).controlSize(.regular)
             }
             .padding(.horizontal, 20).padding(.vertical, 12).background(.bar)
@@ -394,7 +396,7 @@ private extension View {
 
 @MainActor @ViewBuilder private func settingsSection<C: View>(_ title: String, icon: String, @ViewBuilder content: () -> C) -> some View {
     VStack(alignment: .leading, spacing: 6) {
-        Label(title, systemImage: icon).font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.leading, 4)
+        Label(title, systemImage: icon).font(.callout.weight(.semibold)).foregroundStyle(.secondary).padding(.leading, 4)
         VStack(spacing: 0) { content() }.cardSurface()
     }
 }
@@ -426,7 +428,7 @@ private extension View {
 @MainActor @ViewBuilder private func stepCopy(_ title: String, _ subtitle: String) -> some View {
     VStack(alignment: .leading, spacing: 2) {
         Text(title).font(.headline)
-        Text(subtitle).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        Text(subtitle).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -436,19 +438,20 @@ private extension View {
         if let icon { Image(systemName: icon).foregroundStyle(color) }
         Text(text).foregroundStyle(color); Spacer()
     }
-    .font(.caption).padding(.horizontal, 14).padding(.vertical, 8)
+    .font(.callout).padding(.horizontal, 14).padding(.vertical, 8)
 }
 
 @MainActor @ViewBuilder private func permissionButtons(_ primaryTitle: String, state: AppState) -> some View {
     HStack(spacing: 6) {
-        Button(primaryTitle) { state.requestAccessibilityPermission() }.buttonStyle(.borderedProminent).controlSize(.small)
-        Button("打开设置") { state.openAccessibilitySettings() }.buttonStyle(.bordered).controlSize(.small)
+        Button(primaryTitle) { state.requestAccessibilityPermission() }.buttonStyle(.borderedProminent).controlSize(.regular)
+        Button("打开设置") { state.openAccessibilitySettings() }.buttonStyle(.bordered).controlSize(.regular)
     }
+    .fixedSize()
 }
 
 @MainActor @ViewBuilder private func captureButton(_ title: String, state: AppState) -> some View {
     Button { state.captureFrontmostFinderWindowSize() } label: { Label(title, systemImage: "macwindow.on.rectangle") }
-        .buttonStyle(.bordered).controlSize(.small).disabled(!state.isAccessibilityTrusted)
+        .buttonStyle(.bordered).controlSize(.regular).fixedSize().disabled(!state.isAccessibilityTrusted)
 }
 
 @MainActor @ViewBuilder private func ratioSliderRow(_ title: String, value: Binding<Double>) -> some View {
@@ -473,7 +476,8 @@ private extension View {
         let selected = selectedWidth.map { Int($0) == Int(preset.width) } == true && selectedHeight.map { Int($0) == Int(preset.height) } == true
         Button { onSelect(preset.width, preset.height) } label: {
             let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
-            Text(preset.label).font(.caption.monospacedDigit().weight(selected ? .semibold : .regular))
+            Text(preset.label).font(.callout.monospacedDigit().weight(selected ? .semibold : .regular))
+                .fixedSize()
                 .padding(.horizontal, 8).padding(.vertical, 4)
                 .background(selected ? Color.accentColor.opacity(0.20) : Color.primary.opacity(0.06), in: shape)
                 .overlay(shape.strokeBorder(selected ? Color.accentColor.opacity(0.65) : Color.primary.opacity(0.08), lineWidth: 1))
