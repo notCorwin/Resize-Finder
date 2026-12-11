@@ -52,13 +52,13 @@ jobs:
         run: |
           set -euo pipefail
           bash scripts/build-app.sh
-          lipo dist/ResizeFinder.app/Contents/MacOS/resize-finder -verify_arch arm64 x86_64
-          codesign --verify --all-architectures --deep --strict dist/ResizeFinder.app
+          lipo "dist/Resize Finder.app/Contents/MacOS/resize-finder" -verify_arch arm64 x86_64
+          codesign --verify --all-architectures --deep --strict "dist/Resize Finder.app"
 
       - name: Package tar.gz archive and checksum
         run: |
           set -euo pipefail
-          COPYFILE_DISABLE=1 tar -czf dist/ResizeFinder.tar.gz -C dist ResizeFinder.app
+          COPYFILE_DISABLE=1 tar -czf dist/ResizeFinder.tar.gz -C dist "Resize Finder.app"
           (cd dist && shasum -a 256 ResizeFinder.tar.gz > ResizeFinder.tar.gz.sha256)
           cat dist/ResizeFinder.tar.gz.sha256
 

@@ -45,7 +45,7 @@
 ├── install.sh                                      # 一键安装脚本（默认下载最新版，支持 SOURCE=1 从源码构建）
 └── scripts/
     ├── generate-icon.swift                         # 生成 macOS AppIcon.icns
-    ├── build-app.sh                                # 在 dist/ 下编译打包 ResizeFinder.app
+    ├── build-app.sh                                # 在 dist/ 下编译打包 Resize Finder.app
     └── uninstall.sh                                # 卸载应用与清理残留
 ```
 
@@ -55,11 +55,11 @@
 # 运行单元测试
 swift test
 
-# 仅在当前仓库 dist/ 目录编译打包 ResizeFinder.app（不安装到本机）
+# 仅在当前仓库 dist/ 目录编译打包 Resize Finder.app（不安装到本机）
 sh scripts/build-app.sh
 ```
 
-> **签名与辅助功能权限保留**：`build-app.sh` 会自动优先使用钥匙串中已有的 `Developer ID Application` / `Apple Development` / `ResizeFinder Local Signing` 证书签名（也支持通过 `CODESIGN_IDENTITY="..."` 指定）。使用稳定证书签名后，重复编译覆盖安装时 macOS 会自动保留已授予的辅助功能权限，无需删除重加。若无证书回退为 ad-hoc 签名，`install.sh` 也会自动清理旧的失效 TCC 条目。
+> **签名与辅助功能权限保留**：`build-app.sh` 会自动优先使用钥匙串中已有的 `Developer ID Application` / `Apple Development` / `Resize Finder Local Signing` 证书签名（也支持通过 `CODESIGN_IDENTITY="..."` 指定）。使用稳定证书签名后，重复编译覆盖安装时 macOS 会自动保留已授予的辅助功能权限，无需删除重加。若无证书回退为 ad-hoc 签名，`install.sh` 也会自动清理旧的失效 TCC 条目。
 
 ## 安装与使用
 
@@ -86,7 +86,7 @@ curl -fsSL https://raw.githubusercontent.com/notCorwin/Resize-Finder/main/instal
 
 ### 卸载
 
-退出应用并删除 `/Applications/ResizeFinder.app` 即可；本地仓库也可运行 `sh scripts/uninstall.sh` 清理应用与残留配置。
+退出应用并删除 `/Applications/Resize Finder.app` 即可；本地仓库也可运行 `sh scripts/uninstall.sh` 清理应用与残留配置。
 
 ## 命令行调试选项（可选）
 
@@ -94,8 +94,8 @@ curl -fsSL https://raw.githubusercontent.com/notCorwin/Resize-Finder/main/instal
 
 ```bash
 # 终端前台 Dry-Run（仅打印日志，不实际改动窗口）
-./dist/ResizeFinder.app/Contents/MacOS/resize-finder --dry-run --verbose
+"./dist/Resize Finder.app/Contents/MacOS/resize-finder" --dry-run --verbose
 
 # 重新体验首次引导页
-./dist/ResizeFinder.app/Contents/MacOS/resize-finder --reset-onboarding
+"./dist/Resize Finder.app/Contents/MacOS/resize-finder" --reset-onboarding
 ```

@@ -69,7 +69,7 @@ final class AppState: ObservableObject {
     func refreshLaunchAtLoginStatus() {
         let status = SMAppService.mainApp.status
         launchAtLoginEnabled = (status == .enabled || status == .requiresApproval)
-        launchAtLoginStatusNote = (status == .requiresApproval) ? "需要在「系统设置 → 通用 → 登录项」中允许 ResizeFinder。" : nil
+        launchAtLoginStatusNote = (status == .requiresApproval) ? "需要在「系统设置 → 通用 → 登录项」中允许 Resize Finder。" : nil
     }
 
     func setLaunchAtLogin(_ enabled: Bool) {
@@ -79,7 +79,7 @@ final class AppState: ObservableObject {
             else if !enabled && (status == .enabled || status == .requiresApproval) { try SMAppService.mainApp.unregister() }
         } catch {
             logger.warn("Failed to update launch-at-login setting: \(error.localizedDescription)")
-            launchAtLoginStatusNote = "请先将 ResizeFinder.app 放入「应用程序」后再开启开机自启（\(error.localizedDescription)）。"
+            launchAtLoginStatusNote = "请先将 Resize Finder.app 放入「应用程序」后再开启开机自启（\(error.localizedDescription)）。"
             return
         }
         refreshLaunchAtLoginStatus()

@@ -152,7 +152,7 @@ final class FinderWindowMonitor {
         if promptIfUntrusted && !hasPromptedForPermission { hasPromptedForPermission = true; _ = AXHelper.isTrusted(prompt: true) }
         if !didLogMissingPermission {
             didLogMissingPermission = true
-            logger.warn("Accessibility permission is not granted yet. Open System Settings -> Privacy & Security -> Accessibility and toggle ResizeFinder ON. Polling every \(config.timing.permissionPollIntervalSec)s...")
+            logger.warn("Accessibility permission is not granted yet. Open System Settings -> Privacy & Security -> Accessibility and toggle Resize Finder ON. Polling every \(config.timing.permissionPollIntervalSec)s...")
         }
         onStatusChange?(currentStatus)
         if permissionTimer == nil {

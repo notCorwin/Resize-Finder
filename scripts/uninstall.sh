@@ -21,6 +21,8 @@ if launchctl print "gui/$USER_UID/$LEGACY_LABEL" >/dev/null 2>&1; then
 fi
 
 for path in \
+    "/Applications/Resize Finder.app" \
+    "$HOME/Applications/Resize Finder.app" \
     "/Applications/ResizeFinder.app" \
     "$HOME/Applications/ResizeFinder.app" \
     "$LEGACY_PLIST" \
