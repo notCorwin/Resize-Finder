@@ -108,9 +108,15 @@ final class AppState: ObservableObject {
     func requestAccessibilityPermission() { monitor.requestAccessibilityPermission(openSettings: false) }
     func openAccessibilitySettings() { FinderWindowMonitor.openAccessibilitySettings() }
 
-    var isDefaultFinderSize: Bool {
-        Int(config.sizing.width.rounded()) == Int(SizingConfig.default.width)
-            && Int(config.sizing.height.rounded()) == Int(SizingConfig.default.height)
+    func isDefaultFinderSize(in mode: SizingMode) -> Bool {
+        let sizing = config.sizing
+        let defaults = SizingConfig.default
+        switch mode {
+        case .fixed:
+            return sizing.width.rounded() == defaults.width && sizing.height.rounded() == defaults.height
+        case .ratio:
+            return sizing.widthRatio == defaults.widthRatio && sizing.heightRatio == defaults.heightRatio
+        }
     }
 
     func setMainWindowVisible(_ visible: Bool) {
@@ -141,8 +147,17 @@ final class AppState: ObservableObject {
         showCaptureFeedback("已应用「\(group.title)」：\(Int(width)) × \(Int(height))", isSuccess: true)
     }
 
-    func resetFinderSize() {
-        applyPreset(width: SizingConfig.default.width, height: SizingConfig.default.height)
+    func resetFinderSize(in mode: SizingMode) {
+        let defaults = SizingConfig.default
+        switch mode {
+        case .fixed:
+            applyPreset(width: defaults.width, height: defaults.height)
+        case .ratio:
+            var updated = config
+            (updated.sizing.widthRatio, updated.sizing.heightRatio) = (defaults.widthRatio, defaults.heightRatio)
+            config = updated
+            dismissCaptureFeedback()
+        }
     }
 
     func dismissCaptureFeedback() {

@@ -24,7 +24,6 @@ struct MainAppView: View {
             }
         }
         .animation(.spring(response: 0.28, dampingFraction: 0.86), value: state.captureFeedback)
-        .background(Color(nsColor: .windowBackgroundColor))
     }
 }
 
@@ -67,10 +66,10 @@ private struct OnboardingView: View {
                             stepBadge(2, done: true)
                             Text("设置默认窗口尺寸").font(.headline)
                             Spacer()
-                            resetSizeButton(state: state)
+                            resetSizeButton(state: state, mode: .fixed)
                         }
                         HStack {
-                            sizeStepperPair(width: $state.config.sizing.width, height: $state.config.sizing.height, suffix: "pt", spacing: 14, showMultiply: false)
+                            sizeStepperPair(sizing: $state.config.sizing, mode: .fixed, spacing: 14, showMultiply: false)
                             Spacer()
                         }
                         .padding(.leading, 36)
@@ -122,6 +121,7 @@ private struct SettingsView: View {
     @ObservedObject var state: AppState
 
     var body: some View {
+        let mode = state.config.sizing.mode
         VStack(spacing: 0) {
             if !state.isAccessibilityTrusted {
                 HStack(spacing: 10) {
@@ -139,21 +139,17 @@ private struct SettingsView: View {
             VStack(spacing: 14) {
                 settingsSection {
                     segmentedRow("尺寸模式", selection: $state.config.sizing.mode, first: ("固定像素", SizingMode.fixed), second: ("屏幕比例", SizingMode.ratio))
-                    if state.config.sizing.mode == .fixed {
-                        rowDivider
-                        settingsRow("目标尺寸") {
-                            HStack(spacing: 10) {
-                                sizeStepperPair(width: $state.config.sizing.width, height: $state.config.sizing.height)
-                                resetSizeButton(state: state)
-                            }
+                    rowDivider
+                    settingsRow("目标尺寸") {
+                        HStack(spacing: 10) {
+                            sizeStepperPair(sizing: $state.config.sizing, mode: mode)
+                            resetSizeButton(state: state, mode: mode)
                         }
-                    } else {
-                        rowDivider; ratioSliderRow("宽度比例", value: $state.config.sizing.widthRatio)
-                        rowDivider; ratioSliderRow("高度比例", value: $state.config.sizing.heightRatio)
+                        .id(mode)
                     }
                     rowDivider
                     toggleRow("包括文件选择窗口", isOn: $state.config.fileDialogs.enabled)
-                    if state.config.sizing.mode == .fixed { openFinderWindowsRows(state: state) }
+                    if mode == .fixed { openFinderWindowsRows(state: state) }
                 }
 
                 settingsSection {
@@ -258,16 +254,16 @@ private extension View {
     .fixedSize()
 }
 
-@MainActor @ViewBuilder private func resetSizeButton(state: AppState) -> some View {
+@MainActor @ViewBuilder private func resetSizeButton(state: AppState, mode: SizingMode) -> some View {
     Button {
-        state.resetFinderSize()
+        state.resetFinderSize(in: mode)
     } label: {
         Label("重置", systemImage: "arrow.counterclockwise")
             .labelStyle(.iconOnly)
     }
     .buttonStyle(.bordered).controlSize(.regular).fixedSize()
-    .disabled(state.isDefaultFinderSize)
-    .help("重置为默认尺寸 1280×820")
+    .disabled(state.isDefaultFinderSize(in: mode))
+    .help("重置为当前模式的默认宽高")
 }
 
 @MainActor @ViewBuilder private func openFinderWindowsRows(state: AppState) -> some View {
@@ -315,20 +311,26 @@ private extension View {
     }
 }
 
-@MainActor @ViewBuilder private func ratioSliderRow(_ title: String, value: Binding<Double>) -> some View {
-    settingsRow(title) {
-        HStack(spacing: 10) {
-            Slider(value: value, in: 0.35...1.0, step: 0.05).frame(width: 176)
-            Text("\(Int((value.wrappedValue * 100).rounded()))%").font(.callout.monospacedDigit()).foregroundStyle(.secondary).frame(width: 40, alignment: .trailing)
-        }
-    }
+@MainActor private func percentBinding(for ratio: Binding<Double>) -> Binding<Double> {
+    Binding(get: { (ratio.wrappedValue * 100).rounded() }, set: { ratio.wrappedValue = $0 / 100 })
 }
 
-@MainActor @ViewBuilder private func sizeStepperPair(width: Binding<Double>, height: Binding<Double>, suffix: String? = nil, spacing: CGFloat = 10, showMultiply: Bool = true) -> some View {
+@MainActor @ViewBuilder private func sizeStepperPair(
+    sizing: Binding<SizingConfig>, mode: SizingMode, spacing: CGFloat = 10, showMultiply: Bool = true
+) -> some View {
+    let fixed = mode == .fixed
+    let suffix = fixed ? "px" : "%"
+    let step: Double = fixed ? 20 : 5
     HStack(spacing: spacing) {
-        CompactNumberStepper(prefix: "宽", suffix: suffix, value: width, range: 640...4096, step: 20)
+        CompactNumberStepper(
+            prefix: "宽", suffix: suffix, value: fixed ? sizing.width : percentBinding(for: sizing.widthRatio),
+            range: fixed ? 640...4096 : 35...100, step: step
+        )
         if showMultiply { Text("×").font(.callout).foregroundStyle(.tertiary) }
-        CompactNumberStepper(prefix: "高", suffix: suffix, value: height, range: 420...2560, step: 20)
+        CompactNumberStepper(
+            prefix: "高", suffix: suffix, value: fixed ? sizing.height : percentBinding(for: sizing.heightRatio),
+            range: fixed ? 420...2560 : 35...100, step: step
+        )
     }
 }
 

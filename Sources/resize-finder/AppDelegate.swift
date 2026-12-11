@@ -107,18 +107,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let size = NSSize(width: 540, height: initialHeight)
         let win = NSWindow(
             contentRect: NSRect(origin: .zero, size: size),
-            styleMask: [.titled, .closable, .miniaturizable],
+            styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
             backing: .buffered, defer: false
         )
-        window = win
-        win.contentViewController = hosting
         win.title = "Resize Finder"
+        win.titlebarSeparatorStyle = .none
+        win.titlebarAppearsTransparent = true
+        win.backgroundColor = .windowBackgroundColor
+        let titlebarHeight = win.frame.height - win.contentLayoutRect.height
+        win.contentViewController = hosting
         win.isMovableByWindowBackground = true
         win.isReleasedWhenClosed = false
         win.collectionBehavior = [.managed, .moveToActiveSpace]
         win.delegate = self
         let finalHeight = contentHeight.map { max(200, ceil($0)) } ?? initialHeight
-        win.setContentSize(NSSize(width: 540, height: finalHeight))
+        win.setContentSize(NSSize(width: 540, height: finalHeight + titlebarHeight))
+        window = win
         centerWindow(win)
         hasPositionedWindow = true
         return win
@@ -128,9 +132,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard contentHeight > 0 else { return }
         self.contentHeight = contentHeight
         guard let win = window else { return }
-        let contentSize = NSSize(width: 540, height: ceil(contentHeight))
-        let targetSize = win.frameRect(forContentRect: NSRect(origin: .zero, size: contentSize)).size
         let current = win.frame
+        let titlebarHeight = current.height - win.contentLayoutRect.height
+        let targetSize = NSSize(width: 540, height: ceil(contentHeight) + titlebarHeight)
         guard abs(current.height - targetSize.height) > 0.5 || abs(current.width - targetSize.width) > 0.5 else { return }
         var originY = current.maxY - targetSize.height
         if let visible = (win.screen ?? NSScreen.main)?.visibleFrame {
