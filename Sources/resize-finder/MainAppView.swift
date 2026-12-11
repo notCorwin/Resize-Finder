@@ -19,10 +19,20 @@ struct MainAppView: View {
     @ObservedObject var state: AppState
 
     var body: some View {
-        Group {
-            if state.hasCompletedOnboarding { SettingsView(state: state) }
-            else { OnboardingView(state: state) }
+        ZStack(alignment: .bottom) {
+            Group {
+                if state.hasCompletedOnboarding { SettingsView(state: state) }
+                else { OnboardingView(state: state) }
+            }
+
+            if let feedback = state.captureFeedback {
+                ToastBubble(feedback: feedback) { state.dismissCaptureFeedback() }
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, state.hasCompletedOnboarding ? 62 : 70)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
         }
+        .animation(.spring(response: 0.28, dampingFraction: 0.86), value: state.captureFeedback)
         .frame(minWidth: 500, maxWidth: .infinity, minHeight: 500, maxHeight: .infinity)
         .background(Color(nsColor: .windowBackgroundColor))
     }
@@ -211,7 +221,6 @@ private struct OnboardingView: View {
                                 Spacer()
                             }
                             .padding(.leading, 36)
-                            if let feedback = state.captureFeedback { Text(feedback).font(.callout).foregroundStyle(.secondary).padding(.leading, 36) }
                         }
                     }
 
@@ -298,7 +307,6 @@ private struct SettingsView: View {
                                     captureButton("读取当前", state: state).help("捕获当前最前方的 Finder 浏览器窗口尺寸")
                                 }
                             }
-                            if let feedback = state.captureFeedback { cardNoticeRow(feedback, color: .secondary, icon: "info.circle") }
                         } else {
                             rowDivider; ratioSliderRow("宽度比例", value: $state.config.sizing.widthRatio)
                             rowDivider; ratioSliderRow("高度比例", value: $state.config.sizing.heightRatio)
@@ -504,6 +512,31 @@ private extension View {
         Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: size * 0.44, weight: .semibold)).foregroundStyle(.white)
     }
     .frame(width: size, height: size).shadow(color: .black.opacity(0.18), radius: 5, y: 2)
+}
+
+private struct ToastBubble: View {
+    let feedback: CaptureFeedback
+    let onDismiss: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: feedback.isSuccess ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(feedback.isSuccess ? .green : .orange)
+            Text(feedback.message)
+                .font(.callout.weight(.medium).monospacedDigit())
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .background(.regularMaterial, in: Capsule())
+        .overlay(Capsule().strokeBorder(Color(nsColor: .separatorColor).opacity(0.65), lineWidth: 1))
+        .shadow(color: .black.opacity(0.24), radius: 12, y: 4)
+        .onTapGesture(perform: onDismiss)
+        .accessibilityAddTraits(.isButton)
+    }
 }
 
 private struct CompactNumberStepper: View {

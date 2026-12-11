@@ -4,6 +4,12 @@ import Foundation
 import ResizeFinderCore
 import ServiceManagement
 
+struct CaptureFeedback: Equatable, Sendable {
+    let id = UUID()
+    let message: String
+    let isSuccess: Bool
+}
+
 @MainActor
 final class AppState: ObservableObject {
     private static let onboardingKey = "com.resizefinder.hasCompletedOnboarding"
@@ -23,13 +29,14 @@ final class AppState: ObservableObject {
     @Published var hasCompletedOnboarding: Bool
     @Published var lastResizeEvent: ResizeEvent?
     @Published var resizedCount = 0
-    @Published var captureFeedback: String?
+    @Published var captureFeedback: CaptureFeedback?
     @Published var saveError: String?
     @Published var primaryScreenVisibleSize: CGSize = .zero
 
     let configURL: URL
     let monitor: FinderWindowMonitor
     private let logger: Logger
+    private var captureFeedbackDismissTask: Task<Void, Never>?
     var onHideToBackground: (() -> Void)?
     var onQuitApp: (() -> Void)?
 
@@ -82,22 +89,44 @@ final class AppState: ObservableObject {
     func openAccessibilitySettings() { FinderWindowMonitor.openAccessibilitySettings() }
 
     func captureFrontmostFinderWindowSize() {
-        guard isAccessibilityTrusted else { captureFeedback = "请先授予辅助功能权限"; return }
+        guard isAccessibilityTrusted else {
+            showCaptureFeedback("请先授予辅助功能权限", isSuccess: false)
+            return
+        }
         guard let captured = monitor.captureFrontmostBrowserWindow() else {
-            captureFeedback = "未找到已打开的 Finder 浏览器窗口"
+            showCaptureFeedback("未找到已打开的 Finder 浏览器窗口", isSuccess: false)
             return
         }
         let width = max(config.sizing.minWidth, Double(captured.size.width.rounded()))
         let height = max(config.sizing.minHeight, Double(captured.size.height.rounded()))
         applyPreset(width: width, height: height)
-        captureFeedback = "已读取「\(captured.title)」：\(Int(width)) × \(Int(height))"
+        showCaptureFeedback("已读取「\(captured.title)」：\(Int(width)) × \(Int(height))", isSuccess: true)
+    }
+
+    func dismissCaptureFeedback() {
+        captureFeedbackDismissTask?.cancel()
+        captureFeedbackDismissTask = nil
+        captureFeedback = nil
+    }
+
+    private func showCaptureFeedback(_ message: String, isSuccess: Bool) {
+        let feedback = CaptureFeedback(message: message, isSuccess: isSuccess)
+        captureFeedback = feedback
+        captureFeedbackDismissTask?.cancel()
+        captureFeedbackDismissTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled else { return }
+            if self?.captureFeedback?.id == feedback.id {
+                self?.captureFeedback = nil
+            }
+        }
     }
 
     func applyPreset(width: Double, height: Double) {
         var updated = config
         (updated.sizing.mode, updated.sizing.width, updated.sizing.height) = (.fixed, width, height)
         config = updated
-        captureFeedback = nil
+        dismissCaptureFeedback()
     }
 
     func applyFileDialogPreset(width: Double, height: Double) {
