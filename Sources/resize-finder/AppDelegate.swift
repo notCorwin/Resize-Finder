@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let logger: Logger
 
     private var window: NSWindow?
+    private var contentHeight: CGFloat?
     private var hasPositionedWindow = false
     private var isQuitting = false
 
@@ -73,6 +74,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
 
         let win = ensureMainWindow()
+        if let contentHeight { resizeWindowToContentHeight(contentHeight, animated: false) }
         if !hasPositionedWindow { centerWindow(win); hasPositionedWindow = true }
         win.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -100,13 +102,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self?.resizeWindowToContentHeight(height, animated: true)
         })
         hosting.sizingOptions = []
-        let initialSize = hosting.view.fittingSize
-        let size = NSSize(width: 540, height: max(200, ceil(initialSize.height)))
+        let measuredHeight = hosting.sizeThatFits(in: NSSize(width: 540, height: CGFloat.greatestFiniteMagnitude)).height
+        let initialHeight = max(200, ceil(measuredHeight))
+        let size = NSSize(width: 540, height: initialHeight)
         let win = NSWindow(
             contentRect: NSRect(origin: .zero, size: size),
             styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
             backing: .buffered, defer: false
         )
+        window = win
         win.contentViewController = hosting
         win.title = "Resize Finder"
         win.titleVisibility = .hidden
@@ -115,15 +119,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         win.isReleasedWhenClosed = false
         win.collectionBehavior = [.managed, .moveToActiveSpace]
         win.delegate = self
-        win.setContentSize(size)
+        let finalHeight = contentHeight.map { max(200, ceil($0)) } ?? initialHeight
+        win.setContentSize(NSSize(width: 540, height: finalHeight))
         centerWindow(win)
         hasPositionedWindow = true
-        window = win
         return win
     }
 
     private func resizeWindowToContentHeight(_ contentHeight: CGFloat, animated: Bool) {
-        guard let win = window, contentHeight > 0 else { return }
+        guard contentHeight > 0 else { return }
+        self.contentHeight = contentHeight
+        guard let win = window else { return }
         let targetHeight = ceil(contentHeight)
         let current = win.frame
         guard abs(current.height - targetHeight) > 0.5 || abs(current.width - 540) > 0.5 else { return }
