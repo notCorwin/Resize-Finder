@@ -12,8 +12,7 @@ struct ResizeEvent: Sendable, Equatable {
     let timestamp: Date
 }
 
-struct OpenFinderWindow: Identifiable, Equatable, Sendable {
-    let id: UInt64
+struct OpenFinderWindow {
     let title: String
     let width: Int
     let height: Int
@@ -117,7 +116,7 @@ final class FinderWindowMonitor {
                   let frame = snap.frame,
                   frame.width > 0, frame.height > 0 else { return nil }
             let title = snap.title?.isEmpty == false ? snap.title! : "Finder"
-            return OpenFinderWindow(id: id, title: title, width: Int(frame.width.rounded()), height: Int(frame.height.rounded()))
+            return OpenFinderWindow(title: title, width: Int(frame.width.rounded()), height: Int(frame.height.rounded()))
         }
     }
 

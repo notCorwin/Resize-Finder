@@ -77,6 +77,10 @@ private func runMain() -> Int32 {
             loaded = (.default, AppConfig.defaultConfigURL, "built-in defaults (fallback)")
         }
         var config = loaded.config
+        // Resume monitoring if an older version saved the app as paused.
+        config.enabled = true
+        // Apply the Finder size in the app even with legacy independent dialog dimensions.
+        config.fileDialogs.useSameSizeAsFinder = true
         if verboseOverride { config.logging.verbose = true }
         let logger = Logger(verbose: config.logging.verbose)
         logger.info("Starting Resize Finder app (config: \(loaded.source))")

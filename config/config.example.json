@@ -3,7 +3,7 @@
   "fileDialogs": {
     "enabled": true,
     "height": 740,
-    "useSameSizeAsFinder": false,
+    "useSameSizeAsFinder": true,
     "width": 1100
   },
   "filtering": {

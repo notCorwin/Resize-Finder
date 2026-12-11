@@ -399,7 +399,7 @@ struct FileDialogTests {
         #expect(frame.size == CGSize(width: 1100, height: 652))
     }
 
-    @Test("File dialog can inherit Finder sizing when configured")
+    @Test("File dialogs inherit fixed and proportional Finder sizes by default")
     func fileDialogInheritsFinderSize() {
         let screen = ScreenDescriptor(
             frame: CGRect(x: 0, y: 0, width: 1710, height: 1112),
@@ -409,10 +409,12 @@ struct FileDialogTests {
         config.sizing.mode = .fixed
         config.sizing.width = 1320
         config.sizing.height = 840
-        config.fileDialogs.useSameSizeAsFinder = true
-
         let size = WindowFramePlanner.targetSizeForFileDialog(on: screen, config: config)
         #expect(size == CGSize(width: 1320, height: 840))
+
+        config.sizing.mode = .ratio
+        let proportionalSize = WindowFramePlanner.targetSizeForFileDialog(on: screen, config: config)
+        #expect(proportionalSize == WindowFramePlanner.targetSize(on: screen, config: config))
     }
 
     @Test("Classifies standalone open-panel, sheet open-panel, expanded save-panel, and XPC panel")

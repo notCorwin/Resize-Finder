@@ -15,6 +15,7 @@
 - **精准过滤非浏览器窗口**：结合 `AXStandardWindow`、`isSizeSettable`、`AXSplitGroup` 结构特征与标题/标识黑名单，不误伤「显示简介（Get Info）」、「访达设置」、「拷贝进度」、「连接服务器」、全屏窗口等。
 - **多屏自适应与多种布局**：
   - 尺寸模式：固定像素（实时列出已打开的 Finder 窗口一键应用，支持一键重置为 `1280×820`）或屏幕比例。
+  - 打开「包括文件选择窗口」后，各应用的打开和存储窗口会跟随 Finder 的尺寸设置。
   - 窗口位置：默认开启「总是居中 Finder 窗口」，关闭后保留系统默认位置。
 - **零第三方依赖**：纯 Swift + SwiftUI + AppKit + Accessibility API。
 
@@ -82,7 +83,8 @@ curl -fsSL https://raw.githubusercontent.com/notCorwin/Resize-Finder/main/instal
 
 之后：
 - 应用会静默留在后台，不占菜单栏图标、不占 Dock 图标。
-- 想改尺寸、暂停或退出时，从 `/Applications` 或聚焦搜索（Spotlight）打开 **Resize Finder** 即可重新呼出设置窗口。
+- 授予辅助功能权限后，应用运行期间会自动调整新打开的 Finder 窗口。
+- 想改尺寸或退出时，从 `/Applications` 或聚焦搜索（Spotlight）打开 **Resize Finder** 即可重新呼出设置窗口。
 
 ### 卸载
 

@@ -56,7 +56,7 @@ public struct FileDialogConfig: Codable, Sendable, Equatable {
     public var width, height: Double
     public static let `default` = FileDialogConfig()
 
-    public init(enabled: Bool = true, useSameSizeAsFinder: Bool = false, width: Double = 1100, height: Double = 740) {
+    public init(enabled: Bool = true, useSameSizeAsFinder: Bool = true, width: Double = 1100, height: Double = 740) {
         (self.enabled, self.useSameSizeAsFinder, self.width, self.height) = (enabled, useSameSizeAsFinder, width, height)
     }
 }

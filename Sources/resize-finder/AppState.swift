@@ -10,6 +10,35 @@ struct CaptureFeedback: Equatable, Sendable {
     let isSuccess: Bool
 }
 
+struct OpenFinderWindowGroup: Identifiable, Equatable {
+    struct Size: Hashable {
+        let width: Int
+        let height: Int
+    }
+
+    let size: Size
+    private let firstTitle: String
+    private(set) var count = 1
+
+    var id: Size { size }
+    var title: String { count == 1 ? firstTitle : "\(firstTitle) 等 \(count) 个窗口" }
+
+    static func grouped(_ windows: [OpenFinderWindow]) -> [Self] {
+        var groups: [Self] = []
+        var indices: [Size: Int] = [:]
+        for window in windows {
+            let size = Size(width: window.width, height: window.height)
+            if let index = indices[size] {
+                groups[index].count += 1
+            } else {
+                indices[size] = groups.count
+                groups.append(Self(size: size, firstTitle: window.title))
+            }
+        }
+        return groups
+    }
+}
+
 @MainActor
 final class AppState: ObservableObject {
     private static let onboardingKey = "com.resizefinder.hasCompletedOnboarding"
@@ -23,13 +52,11 @@ final class AppState: ObservableObject {
     }
 
     @Published var isAccessibilityTrusted: Bool
-    @Published var isFinderAttached = false
     @Published var launchAtLoginEnabled = false
     @Published var launchAtLoginStatusNote: String?
     @Published var hasCompletedOnboarding: Bool
-    @Published var resizedCount = 0
     @Published var captureFeedback: CaptureFeedback?
-    @Published var openFinderWindows: [OpenFinderWindow] = []
+    @Published private(set) var openFinderWindowGroups: [OpenFinderWindowGroup] = []
     @Published var saveError: String?
 
     let configURL: URL
@@ -53,13 +80,9 @@ final class AppState: ObservableObject {
 
         monitor.onStatusChange = { [weak self] in
             self?.isAccessibilityTrusted = $0.isTrusted
-            self?.isFinderAttached = $0.isAttached
             self?.refreshOpenFinderWindowsIfVisible()
         }
-        monitor.onResizeEvent = { [weak self] _ in
-            self?.resizedCount += 1
-            self?.refreshOpenFinderWindowsIfVisible()
-        }
+        monitor.onResizeEvent = { [weak self] _ in self?.refreshOpenFinderWindowsIfVisible() }
         monitor.onWindowsChanged = { [weak self] in self?.refreshOpenFinderWindowsIfVisible() }
     }
 
@@ -101,9 +124,9 @@ final class AppState: ObservableObject {
         }
     }
 
-    func refreshOpenFinderWindows() {
-        let windows = monitor.listOpenBrowserWindows()
-        if windows != openFinderWindows { openFinderWindows = windows }
+    private func refreshOpenFinderWindows() {
+        let groups = OpenFinderWindowGroup.grouped(monitor.listOpenBrowserWindows())
+        if groups != openFinderWindowGroups { openFinderWindowGroups = groups }
     }
 
     private func refreshOpenFinderWindowsIfVisible() {
@@ -111,11 +134,11 @@ final class AppState: ObservableObject {
         refreshOpenFinderWindows()
     }
 
-    func applyOpenFinderWindow(_ window: OpenFinderWindow) {
-        let width = min(max(Double(window.width), config.sizing.minWidth), 4096)
-        let height = min(max(Double(window.height), config.sizing.minHeight), 2560)
+    func applyOpenFinderWindowGroup(_ group: OpenFinderWindowGroup) {
+        let width = min(max(Double(group.size.width), config.sizing.minWidth), 4096)
+        let height = min(max(Double(group.size.height), config.sizing.minHeight), 2560)
         applyPreset(width: width, height: height)
-        showCaptureFeedback("已应用「\(window.title)」：\(Int(width)) × \(Int(height))", isSuccess: true)
+        showCaptureFeedback("已应用「\(group.title)」：\(Int(width)) × \(Int(height))", isSuccess: true)
     }
 
     func resetFinderSize() {
@@ -146,12 +169,6 @@ final class AppState: ObservableObject {
         (updated.sizing.mode, updated.sizing.width, updated.sizing.height) = (.fixed, width, height)
         config = updated
         dismissCaptureFeedback()
-    }
-
-    func applyFileDialogPreset(width: Double, height: Double) {
-        var updated = config
-        (updated.fileDialogs.useSameSizeAsFinder, updated.fileDialogs.width, updated.fileDialogs.height) = (false, width, height)
-        config = updated
     }
 
     func completeOnboarding(enableLaunchAtLogin: Bool) {
