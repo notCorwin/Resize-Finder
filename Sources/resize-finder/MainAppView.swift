@@ -295,21 +295,26 @@ private struct SettingsView: View {
                 VStack(spacing: 14) {
                     surfaceCard { ScreenLayoutPreview(config: state.config, visibleScreenSize: state.primaryScreenVisibleSize) }
 
-                    settingsSection("窗口尺寸", icon: "arrow.up.left.and.arrow.down.right") {
-                        segmentedRow("尺寸模式", selection: $state.config.sizing.mode, first: ("固定像素", SizingMode.fixed), second: ("屏幕比例", SizingMode.ratio))
-                        if state.config.sizing.mode == .fixed {
-                            rowDivider
-                            settingsRow("目标尺寸") { sizeStepperPair(width: $state.config.sizing.width, height: $state.config.sizing.height) }
-                            rowDivider
-                            settingsRow("快捷预设") {
-                                HStack(spacing: 6) {
-                                    presetChipRow(finderPresets, selectedWidth: state.config.sizing.width, selectedHeight: state.config.sizing.height, onSelect: state.applyPreset)
-                                    captureButton("读取当前", state: state).help("捕获当前最前方的 Finder 浏览器窗口尺寸")
+                    VStack(alignment: .trailing, spacing: 8) {
+                        settingsSection("窗口尺寸", icon: "arrow.up.left.and.arrow.down.right") {
+                            segmentedRow("尺寸模式", selection: $state.config.sizing.mode, first: ("固定像素", SizingMode.fixed), second: ("屏幕比例", SizingMode.ratio))
+                            if state.config.sizing.mode == .fixed {
+                                rowDivider
+                                settingsRow("目标尺寸") { sizeStepperPair(width: $state.config.sizing.width, height: $state.config.sizing.height) }
+                                rowDivider
+                                settingsRow("快捷预设") {
+                                    HStack(spacing: 6) {
+                                        presetChipRow(finderPresets, selectedWidth: state.config.sizing.width, selectedHeight: state.config.sizing.height, onSelect: state.applyPreset)
+                                    }
                                 }
+                            } else {
+                                rowDivider; ratioSliderRow("宽度比例", value: $state.config.sizing.widthRatio)
+                                rowDivider; ratioSliderRow("高度比例", value: $state.config.sizing.heightRatio)
                             }
-                        } else {
-                            rowDivider; ratioSliderRow("宽度比例", value: $state.config.sizing.widthRatio)
-                            rowDivider; ratioSliderRow("高度比例", value: $state.config.sizing.heightRatio)
+                        }
+                        if state.config.sizing.mode == .fixed {
+                            captureButton("读取已打开的 Finder 窗口", state: state)
+                                .help("捕获当前最前方的 Finder 浏览器窗口尺寸")
                         }
                     }
 
