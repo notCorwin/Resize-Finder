@@ -30,6 +30,7 @@ final class AppState: ObservableObject {
     @Published var lastResizeEvent: ResizeEvent?
     @Published var resizedCount = 0
     @Published var captureFeedback: CaptureFeedback?
+    @Published var openFinderWindows: [OpenFinderWindow] = []
     @Published var saveError: String?
     @Published var primaryScreenVisibleSize: CGSize = .zero
 
@@ -37,6 +38,8 @@ final class AppState: ObservableObject {
     let monitor: FinderWindowMonitor
     private let logger: Logger
     private var captureFeedbackDismissTask: Task<Void, Never>?
+    private var isMainWindowVisible = false
+    private var openWindowsPollTimer: Timer?
     var onHideToBackground: (() -> Void)?
     var onQuitApp: (() -> Void)?
 
@@ -54,12 +57,15 @@ final class AppState: ObservableObject {
         monitor.onStatusChange = { [weak self] in
             self?.isAccessibilityTrusted = $0.isTrusted
             self?.isFinderAttached = $0.isAttached
+            self?.refreshOpenFinderWindowsIfVisible()
         }
         monitor.onResizeEvent = { [weak self] in
             self?.lastResizeEvent = $0
             self?.resizedCount += 1
+            self?.refreshOpenFinderWindowsIfVisible()
         }
         monitor.onScreensChange = { [weak self] in self?.refreshPrimaryScreenSize() }
+        monitor.onWindowsChanged = { [weak self] in self?.refreshOpenFinderWindowsIfVisible() }
     }
 
     func refreshPrimaryScreenSize() {
@@ -88,19 +94,41 @@ final class AppState: ObservableObject {
     func requestAccessibilityPermission() { monitor.requestAccessibilityPermission(openSettings: false) }
     func openAccessibilitySettings() { FinderWindowMonitor.openAccessibilitySettings() }
 
-    func captureFrontmostFinderWindowSize() {
-        guard isAccessibilityTrusted else {
-            showCaptureFeedback("请先授予辅助功能权限", isSuccess: false)
-            return
+    var isDefaultFinderSize: Bool {
+        Int(config.sizing.width.rounded()) == Int(SizingConfig.default.width)
+            && Int(config.sizing.height.rounded()) == Int(SizingConfig.default.height)
+    }
+
+    func setMainWindowVisible(_ visible: Bool) {
+        isMainWindowVisible = visible
+        openWindowsPollTimer?.invalidate()
+        openWindowsPollTimer = nil
+        guard visible else { return }
+        refreshOpenFinderWindows()
+        openWindowsPollTimer = Timer.scheduledTimer(withTimeInterval: 0.45, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshOpenFinderWindowsIfVisible() }
         }
-        guard let captured = monitor.captureFrontmostBrowserWindow() else {
-            showCaptureFeedback("未找到已打开的 Finder 浏览器窗口", isSuccess: false)
-            return
-        }
-        let width = max(config.sizing.minWidth, Double(captured.size.width.rounded()))
-        let height = max(config.sizing.minHeight, Double(captured.size.height.rounded()))
+    }
+
+    func refreshOpenFinderWindows() {
+        let windows = monitor.listOpenBrowserWindows()
+        if windows != openFinderWindows { openFinderWindows = windows }
+    }
+
+    private func refreshOpenFinderWindowsIfVisible() {
+        guard isMainWindowVisible else { return }
+        refreshOpenFinderWindows()
+    }
+
+    func applyOpenFinderWindow(_ window: OpenFinderWindow) {
+        let width = min(max(Double(window.width), config.sizing.minWidth), 4096)
+        let height = min(max(Double(window.height), config.sizing.minHeight), 2560)
         applyPreset(width: width, height: height)
-        showCaptureFeedback("已读取「\(captured.title)」：\(Int(width)) × \(Int(height))", isSuccess: true)
+        showCaptureFeedback("已应用「\(window.title)」：\(Int(width)) × \(Int(height))", isSuccess: true)
+    }
+
+    func resetFinderSize() {
+        applyPreset(width: SizingConfig.default.width, height: SizingConfig.default.height)
     }
 
     func dismissCaptureFeedback() {

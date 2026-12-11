@@ -59,9 +59,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         enterBackgroundMode()
     }
 
+    func windowDidMiniaturize(_ notification: Notification) {
+        state.setMainWindowVisible(false)
+    }
+
+    func windowDidDeminiaturize(_ notification: Notification) {
+        state.setMainWindowVisible(true)
+    }
+
     func showMainWindow() {
         state.refreshPrimaryScreenSize()
         state.refreshLaunchAtLoginStatus()
+        state.setMainWindowVisible(true)
         if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
 
         let win = ensureMainWindow()
@@ -81,6 +90,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func enterBackgroundMode() {
+        state.setMainWindowVisible(false)
         hasPositionedWindow = false
         NSApp.setActivationPolicy(.accessory)
     }

@@ -12,6 +12,13 @@ struct ResizeEvent: Sendable, Equatable {
     let timestamp: Date
 }
 
+struct OpenFinderWindow: Identifiable, Equatable, Sendable {
+    let id: UInt64
+    let title: String
+    let width: Int
+    let height: Int
+}
+
 struct MonitorStatus: Sendable, Equatable {
     let isTrusted, isAttached: Bool
     let finderPID: pid_t?
@@ -26,6 +33,7 @@ final class FinderWindowMonitor {
     var onStatusChange: ((MonitorStatus) -> Void)?
     var onResizeEvent: ((ResizeEvent) -> Void)?
     var onScreensChange: (() -> Void)?
+    var onWindowsChanged: (() -> Void)?
 
     private var observerHandle: AXObserverHandle?
     private let pipeline: WindowResizePipeline
@@ -98,16 +106,20 @@ final class FinderWindowMonitor {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") { NSWorkspace.shared.open(url) }
     }
 
-    func captureFrontmostBrowserWindow() -> (title: String, size: CGSize)? {
-        guard AXHelper.isTrusted(prompt: false), let pid = runningFinderPID() else { return nil }
+    func listOpenBrowserWindows() -> [OpenFinderWindow] {
+        guard AXHelper.isTrusted(prompt: false), let pid = runningFinderPID() else { return [] }
         let appElement = observerHandle?.appElement ?? AXUIElementCreateApplication(pid)
-        for window in AXHelper.elementArrayAttribute(kAXWindowsAttribute, of: appElement) {
+        var seen = Set<UInt64>()
+        return AXHelper.elementArrayAttribute(kAXWindowsAttribute, of: appElement).compactMap { window in
+            let id = AXHelper.windowIdentityKey(of: window)
+            guard seen.insert(id).inserted else { return nil }
             let snap = AXHelper.snapshot(of: window)
-            if WindowClassifier.classify(snap, config: config.filtering).isBrowserWindow, let frame = snap.frame {
-                return (snap.title?.isEmpty == false ? snap.title! : "Finder", frame.size)
-            }
+            guard WindowClassifier.classify(snap, config: config.filtering).isBrowserWindow,
+                  let frame = snap.frame,
+                  frame.width > 0, frame.height > 0 else { return nil }
+            let title = snap.title?.isEmpty == false ? snap.title! : "Finder"
+            return OpenFinderWindow(id: id, title: title, width: Int(frame.width.rounded()), height: Int(frame.height.rounded()))
         }
-        return nil
     }
 
     private func runningFinderPID() -> pid_t? {
@@ -179,7 +191,7 @@ final class FinderWindowMonitor {
 
         let handle = AXObserverHandle.attach(
             pid: pid, required: [kAXWindowCreatedNotification],
-            optional: [kAXFocusedWindowChangedNotification, kAXMainWindowChangedNotification, kAXUIElementDestroyedNotification],
+            optional: [kAXFocusedWindowChangedNotification, kAXMainWindowChangedNotification, kAXUIElementDestroyedNotification, kAXResizedNotification, kAXTitleChangedNotification],
             onError: { [weak self] name, err in
                 if name == "AXObserverCreate" || name == kAXWindowCreatedNotification {
                     self?.logger.warn("\(name) failed for Finder pid=\(pid) (err=\(err.rawValue), attempt=\(attempt)).")
@@ -226,6 +238,7 @@ final class FinderWindowMonitor {
                 let appElement = observerHandle?.appElement,
                 let target = AXHelper.resolveFocusChangedWindow(element: element, notification: notification, appElement: appElement)
         { enqueue(target) }
+        onWindowsChanged?()
     }
 
     private func enqueue(_ window: AXUIElement) {

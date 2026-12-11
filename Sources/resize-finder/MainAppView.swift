@@ -7,12 +7,6 @@ private struct SizePreset: Identifiable {
     var id: String { label }
 }
 
-private let finderPresets = [
-    SizePreset(label: "1100×720", width: 1100, height: 720),
-    SizePreset(label: "1280×820", width: 1280, height: 820),
-    SizePreset(label: "1440×900", width: 1440, height: 900),
-]
-
 @MainActor private var rowDivider: some View { Divider().padding(.leading, 14) }
 
 struct MainAppView: View {
@@ -170,8 +164,6 @@ private struct OnboardingView: View {
     @ObservedObject var state: AppState
     @State private var wantLaunchAtLogin = true
 
-    private let presets = zip(["紧凑", "标准", "宽屏"], finderPresets).map { SizePreset(label: "\($0) \($1.label)", width: $1.width, height: $1.height) }
-
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
@@ -208,19 +200,28 @@ private struct OnboardingView: View {
                                 stepBadge(2, done: true)
                                 Text("设置默认窗口尺寸").font(.headline)
                                 Spacer()
-                                captureButton("读取当前 Finder", state: state)
+                                resetSizeButton(state: state)
                             }
-                            HStack(spacing: 8) {
-                                presetChipRow(presets, selectedWidth: state.config.sizing.mode == .fixed ? state.config.sizing.width : nil,
-                                              selectedHeight: state.config.sizing.mode == .fixed ? state.config.sizing.height : nil, onSelect: state.applyPreset)
-                                Spacer()
-                            }
-                            .padding(.leading, 36)
                             HStack {
                                 sizeStepperPair(width: $state.config.sizing.width, height: $state.config.sizing.height, suffix: "pt", spacing: 14, showMultiply: false)
                                 Spacer()
                             }
                             .padding(.leading, 36)
+                            if !state.openFinderWindows.isEmpty {
+                                VStack(spacing: 6) {
+                                    ForEach(state.openFinderWindows) { win in
+                                        HStack(spacing: 8) {
+                                            Image(systemName: "folder.fill").font(.system(size: 12)).foregroundStyle(Color.accentColor.opacity(0.85))
+                                            Text(win.title).font(.callout).lineLimit(1).truncationMode(.middle)
+                                            Spacer(minLength: 8)
+                                            Text(verbatim: "\(win.width) × \(win.height)").font(.callout.monospacedDigit()).foregroundStyle(.secondary).fixedSize()
+                                            Button("应用") { state.applyOpenFinderWindow(win) }.buttonStyle(.bordered).controlSize(.regular).fixedSize()
+                                        }
+                                    }
+                                }
+                                .padding(.leading, 36)
+                                .padding(.top, 2)
+                            }
                         }
                     }
 
@@ -295,26 +296,20 @@ private struct SettingsView: View {
                 VStack(spacing: 14) {
                     surfaceCard { ScreenLayoutPreview(config: state.config, visibleScreenSize: state.primaryScreenVisibleSize) }
 
-                    VStack(alignment: .trailing, spacing: 8) {
-                        settingsSection("窗口尺寸", icon: "arrow.up.left.and.arrow.down.right") {
-                            segmentedRow("尺寸模式", selection: $state.config.sizing.mode, first: ("固定像素", SizingMode.fixed), second: ("屏幕比例", SizingMode.ratio))
-                            if state.config.sizing.mode == .fixed {
-                                rowDivider
-                                settingsRow("目标尺寸") { sizeStepperPair(width: $state.config.sizing.width, height: $state.config.sizing.height) }
-                                rowDivider
-                                settingsRow("快捷预设") {
-                                    HStack(spacing: 6) {
-                                        presetChipRow(finderPresets, selectedWidth: state.config.sizing.width, selectedHeight: state.config.sizing.height, onSelect: state.applyPreset)
-                                    }
-                                }
-                            } else {
-                                rowDivider; ratioSliderRow("宽度比例", value: $state.config.sizing.widthRatio)
-                                rowDivider; ratioSliderRow("高度比例", value: $state.config.sizing.heightRatio)
-                            }
-                        }
+                    settingsSection("窗口尺寸", icon: "arrow.up.left.and.arrow.down.right") {
+                        segmentedRow("尺寸模式", selection: $state.config.sizing.mode, first: ("固定像素", SizingMode.fixed), second: ("屏幕比例", SizingMode.ratio))
                         if state.config.sizing.mode == .fixed {
-                            captureButton("读取已打开的 Finder 窗口", state: state)
-                                .help("捕获当前最前方的 Finder 浏览器窗口尺寸")
+                            rowDivider
+                            settingsRow("目标尺寸") {
+                                HStack(spacing: 10) {
+                                    sizeStepperPair(width: $state.config.sizing.width, height: $state.config.sizing.height)
+                                    resetSizeButton(state: state)
+                                }
+                            }
+                            openFinderWindowsRows(state: state)
+                        } else {
+                            rowDivider; ratioSliderRow("宽度比例", value: $state.config.sizing.widthRatio)
+                            rowDivider; ratioSliderRow("高度比例", value: $state.config.sizing.heightRatio)
                         }
                     }
 
@@ -375,6 +370,7 @@ private struct SettingsView: View {
                 }
                 .padding(.horizontal, 20).padding(.bottom, 16)
                 .animation(.spring(response: 0.22, dampingFraction: 0.88), value: state.config)
+                .animation(.spring(response: 0.22, dampingFraction: 0.88), value: state.openFinderWindows.map(\.id))
             }
             Divider()
             HStack(spacing: 12) {
@@ -462,9 +458,56 @@ private extension View {
     .fixedSize()
 }
 
-@MainActor @ViewBuilder private func captureButton(_ title: String, state: AppState) -> some View {
-    Button { state.captureFrontmostFinderWindowSize() } label: { Label(title, systemImage: "macwindow.on.rectangle") }
-        .buttonStyle(.bordered).controlSize(.regular).fixedSize().disabled(!state.isAccessibilityTrusted)
+@MainActor @ViewBuilder private func resetSizeButton(state: AppState) -> some View {
+    Button("重置") { state.resetFinderSize() }
+        .buttonStyle(.bordered).controlSize(.regular).fixedSize()
+        .disabled(state.isDefaultFinderSize)
+        .help("重置为默认尺寸 1280×820")
+}
+
+@MainActor @ViewBuilder private func openFinderWindowsRows(state: AppState) -> some View {
+    if !state.isAccessibilityTrusted {
+        rowDivider
+        HStack(spacing: 8) {
+            Image(systemName: "macwindow").foregroundStyle(.tertiary)
+            Text("授予辅助功能权限后可实时读取已打开的 Finder 窗口").font(.callout).foregroundStyle(.secondary)
+            Spacer()
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+    } else if state.openFinderWindows.isEmpty {
+        rowDivider
+        HStack(spacing: 8) {
+            Image(systemName: "macwindow").foregroundStyle(.tertiary)
+            Text("当前没有已打开的 Finder 窗口").font(.callout).foregroundStyle(.secondary)
+            Spacer()
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+    } else {
+        ForEach(state.openFinderWindows) { win in
+            rowDivider
+            HStack(spacing: 10) {
+                Image(systemName: "folder.fill")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Color.accentColor.opacity(0.85))
+                Text(win.title)
+                    .font(.body)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 8)
+                Text(verbatim: "\(win.width) × \(win.height)")
+                    .font(.callout.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+                Button("应用") { state.applyOpenFinderWindow(win) }
+                    .buttonStyle(.bordered)
+                    .controlSize(.regular)
+                    .fixedSize()
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+        }
+    }
 }
 
 @MainActor @ViewBuilder private func ratioSliderRow(_ title: String, value: Binding<Double>) -> some View {
