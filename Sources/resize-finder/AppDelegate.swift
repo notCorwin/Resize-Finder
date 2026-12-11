@@ -68,7 +68,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func showMainWindow() {
-        state.refreshPrimaryScreenSize()
         state.refreshLaunchAtLoginStatus()
         state.setMainWindowVisible(true)
         if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }

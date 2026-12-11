@@ -32,7 +32,6 @@ final class AppState: ObservableObject {
     @Published var captureFeedback: CaptureFeedback?
     @Published var openFinderWindows: [OpenFinderWindow] = []
     @Published var saveError: String?
-    @Published var primaryScreenVisibleSize: CGSize = .zero
 
     let configURL: URL
     let monitor: FinderWindowMonitor
@@ -51,7 +50,6 @@ final class AppState: ObservableObject {
         self.isAccessibilityTrusted = AXHelper.isTrusted(prompt: false)
         self.hasCompletedOnboarding = UserDefaults.standard.bool(forKey: Self.onboardingKey)
 
-        refreshPrimaryScreenSize()
         refreshLaunchAtLoginStatus()
 
         monitor.onStatusChange = { [weak self] in
@@ -64,12 +62,7 @@ final class AppState: ObservableObject {
             self?.resizedCount += 1
             self?.refreshOpenFinderWindowsIfVisible()
         }
-        monitor.onScreensChange = { [weak self] in self?.refreshPrimaryScreenSize() }
         monitor.onWindowsChanged = { [weak self] in self?.refreshOpenFinderWindowsIfVisible() }
-    }
-
-    func refreshPrimaryScreenSize() {
-        if let size = AXHelper.currentScreenDescriptors().first?.visibleFrame.size { primaryScreenVisibleSize = size }
     }
 
     func refreshLaunchAtLoginStatus() {

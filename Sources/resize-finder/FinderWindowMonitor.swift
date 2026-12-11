@@ -32,7 +32,6 @@ final class FinderWindowMonitor {
 
     var onStatusChange: ((MonitorStatus) -> Void)?
     var onResizeEvent: ((ResizeEvent) -> Void)?
-    var onScreensChange: (() -> Void)?
     var onWindowsChanged: (() -> Void)?
 
     private var observerHandle: AXObserverHandle?
@@ -148,7 +147,6 @@ final class FinderWindowMonitor {
                 guard AXHelper.isTrusted(prompt: false) else { self.ensureTrustedAndAttach(); return }
                 if let pid = self.runningFinderPID() { self.attach(to: pid, attempt: 0, forceReattach: true, preserveHandled: self.observerHandle?.pid == pid) }
             },
-            AXHelper.observeWorkspace(NSApplication.didChangeScreenParametersNotification, center: .default) { [weak self] _ in self?.onScreensChange?() },
         ]
     }
 

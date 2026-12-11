@@ -32,115 +32,6 @@ struct MainAppView: View {
     }
 }
 
-// MARK: - Live Screen Layout Preview
-
-private struct ScreenLayoutPreview: View {
-    let config: AppConfig
-    let visibleScreenSize: CGSize
-
-    private var screenSize: CGSize {
-        visibleScreenSize.width > 200 && visibleScreenSize.height > 200 ? visibleScreenSize : CGSize(width: 1710, height: 1020)
-    }
-
-    private var plannedSize: CGSize {
-        let rect = CGRect(origin: .zero, size: screenSize)
-        return WindowFramePlanner.targetSize(on: ScreenDescriptor(frame: rect, visibleFrame: rect), config: config)
-    }
-
-    var body: some View {
-        let summary = config.placement.alwaysCenter ? "屏幕居中" : "系统默认位置"
-        VStack(spacing: 8) {
-            GeometryReader { geo in
-                let aspect = max(1.15, min(2.2, screenSize.width / max(1, screenSize.height)))
-                let h = min(geo.size.height, geo.size.width / aspect), w = h * aspect
-                let menuH: CGFloat = 9, usableH = max(20, h - menuH - 10)
-                let sx = w / max(1, screenSize.width), sy = usableH / max(1, screenSize.height)
-                let winW = max(36, min(w - 6, plannedSize.width * sx)), winH = max(24, min(usableH - 4, plannedSize.height * sy))
-                let centerX = w / 2, centerY = menuH + usableH / 2
-                let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
-
-                ZStack {
-                    shape.fill(LinearGradient(
-                        colors: [Color(red: 0.16, green: 0.14, blue: 0.28), Color(red: 0.10, green: 0.13, blue: 0.22), Color(red: 0.08, green: 0.10, blue: 0.16)],
-                        startPoint: .topLeading, endPoint: .bottomTrailing
-                    ))
-                    RadialGradient(colors: [Color.accentColor.opacity(0.28), .clear], center: .topLeading, startRadius: 4, endRadius: w * 0.7).clipShape(shape)
-
-                    VStack(spacing: 0) {
-                        HStack(spacing: 4) {
-                            Circle().fill(.white.opacity(0.55)).frame(width: 3, height: 3)
-                            RoundedRectangle(cornerRadius: 1).fill(.white.opacity(0.35)).frame(width: 14, height: 2.5)
-                            Spacer()
-                            RoundedRectangle(cornerRadius: 1).fill(.white.opacity(0.35)).frame(width: 16, height: 2.5)
-                        }
-                        .padding(.horizontal, 6).frame(height: menuH).background(.black.opacity(0.28))
-                        Spacer()
-                        RoundedRectangle(cornerRadius: 3, style: .continuous).fill(.white.opacity(0.18)).frame(width: w * 0.36, height: 5).padding(.bottom, 3)
-                    }
-
-                    miniWindow(width: winW, height: winH, label: "\(Int(plannedSize.width)) × \(Int(plannedSize.height))", isActive: true)
-                        .position(
-                            x: axisCenter(centerX, winW / 2, w - winW / 2, -w * 0.08),
-                            y: axisCenter(centerY, menuH + winH / 2, menuH + usableH - winH / 2, -usableH * 0.06)
-                        )
-                }
-                .frame(width: w, height: h).clipShape(shape)
-                .overlay(shape.strokeBorder(.white.opacity(0.16), lineWidth: 1))
-                .shadow(color: .black.opacity(0.28), radius: 10, y: 4)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            .frame(height: 124)
-            .animation(.spring(response: 0.24, dampingFraction: 0.86), value: config.sizing)
-            .animation(.spring(response: 0.24, dampingFraction: 0.86), value: config.placement)
-            .animation(.easeInOut(duration: 0.2), value: config.enabled)
-
-            HStack(spacing: 6) {
-                Text("当前屏幕 \(Int(screenSize.width))×\(Int(screenSize.height)) pt")
-                Text("·")
-                Text("目标窗口 \(Int(plannedSize.width))×\(Int(plannedSize.height)) pt").foregroundStyle(.primary)
-                Text("·")
-                Text(summary)
-            }
-            .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
-            .lineLimit(1).minimumScaleFactor(0.9)
-        }
-    }
-
-    private func axisCenter(_ base: CGFloat, _ minC: CGFloat, _ maxC: CGFloat, _ systemShift: CGFloat) -> CGFloat {
-        config.placement.alwaysCenter ? base : max(minC, min(maxC, base + systemShift))
-    }
-
-    @ViewBuilder
-    private func miniWindow(width: CGFloat, height: CGFloat, label: String?, isActive: Bool) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 5, style: .continuous), paused = !config.enabled
-        ZStack(alignment: .topLeading) {
-            shape.fill(Color(nsColor: .windowBackgroundColor).opacity(isActive ? (paused ? 0.65 : 0.96) : 0.55))
-            HStack(spacing: 0) {
-                Rectangle().fill(Color.primary.opacity(isActive ? 0.07 : 0.04)).frame(width: max(12, width * 0.22))
-                Divider().opacity(0.35); Spacer()
-            }
-            .clipShape(shape)
-            HStack(spacing: 2.5) {
-                ForEach([Color.red, .yellow, .green], id: \.self) {
-                    Circle().fill(isActive ? $0.opacity(0.85) : Color.secondary.opacity(0.4)).frame(width: 3.5, height: 3.5)
-                }
-            }
-            .padding(.leading, 5).padding(.top, 4)
-            if let label, width >= 70, height >= 36 {
-                Text(label).font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
-                    .lineLimit(1).minimumScaleFactor(0.85)
-                    .foregroundStyle(paused ? .secondary : .primary)
-                    .padding(.horizontal, 6).padding(.vertical, 2)
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .frame(maxWidth: .infinity, maxHeight: .infinity).padding(.leading, width * 0.16)
-            }
-        }
-        .frame(width: width, height: height)
-        .overlay(shape.strokeBorder(isActive ? Color.accentColor.opacity(paused ? 0.35 : 0.85) : .white.opacity(0.18), lineWidth: isActive ? 1.2 : 0.75))
-        .shadow(color: .black.opacity(isActive ? 0.35 : 0.18), radius: isActive ? 6 : 3, y: 2)
-    }
-}
-
 // MARK: - Onboarding View
 
 private struct OnboardingView: View {
@@ -160,8 +51,6 @@ private struct OnboardingView: View {
                         }
                     }
                     .padding(.top, 30).padding(.bottom, 2)
-
-                    ScreenLayoutPreview(config: state.config, visibleScreenSize: state.primaryScreenVisibleSize).padding(12).cardSurface(cornerRadius: 12)
 
                     surfaceCard {
                         HStack(spacing: 12) {
@@ -277,8 +166,6 @@ private struct SettingsView: View {
 
             ScrollView {
                 VStack(spacing: 14) {
-                    surfaceCard { ScreenLayoutPreview(config: state.config, visibleScreenSize: state.primaryScreenVisibleSize) }
-
                     settingsSection("窗口尺寸", icon: "arrow.up.left.and.arrow.down.right") {
                         segmentedRow("尺寸模式", selection: $state.config.sizing.mode, first: ("固定像素", SizingMode.fixed), second: ("屏幕比例", SizingMode.ratio))
                         if state.config.sizing.mode == .fixed {
