@@ -14,8 +14,8 @@
 - **只管创建瞬间**：窗口创建完成后不再干涉，随时可以自由手动拖拽大小与位置。
 - **精准过滤非浏览器窗口**：结合 `AXStandardWindow`、`isSizeSettable`、`AXSplitGroup` 结构特征与标题/标识黑名单，不误伤「显示简介（Get Info）」、「访达设置」、「拷贝进度」、「连接服务器」、全屏窗口等。
 - **多屏自适应与多种布局**：
-  - 尺寸模式：固定像素（含常用预设与**「读取当前 Finder 窗口尺寸」**一键捕获）或屏幕比例（实时预览像素）。
-  - 定位模式：多窗口错位（`cascade`）、屏幕居中（`center`）或保持原位置（`keepOrigin`）。
+  - 尺寸模式：固定像素（实时列出已打开的 Finder 窗口一键应用，支持一键重置为 `1280×820`）或屏幕比例（实时预览像素）。
+  - 窗口位置：默认开启「总是居中 Finder 窗口」，关闭后保留系统默认位置。
 - **零第三方依赖**：纯 Swift + SwiftUI + AppKit + Accessibility API。
 
 ## 项目结构
@@ -26,7 +26,7 @@
 ├── Sources/
 │   ├── ResizeFinderCore/
 │   │   ├── Config.swift                            # JSON 配置模型、默认值、校验与持久化
-│   │   ├── Geometry.swift                          # AppKit↔Quartz 坐标转换、多屏选择与错位布局计算
+│   │   ├── Geometry.swift                          # AppKit↔Quartz 坐标转换、多屏选择与居中/位置计算
 │   │   └── WindowClassifier.swift                  # Finder 浏览器窗口识别与非主窗过滤
 │   └── resize-finder/
 │       ├── AccessibilityHelper.swift               # AXUIElement 读写与防钳制多屏 Frame 应用

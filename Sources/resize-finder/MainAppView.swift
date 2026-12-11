@@ -48,7 +48,7 @@ private struct ScreenLayoutPreview: View {
     }
 
     var body: some View {
-        let summary = config.placement.mode == .cascade ? "多窗口错位" : (config.placement.mode == .center ? "屏幕居中" : "保持原位置")
+        let summary = config.placement.alwaysCenter ? "屏幕居中" : "系统默认位置"
         VStack(spacing: 8) {
             GeometryReader { geo in
                 let aspect = max(1.15, min(2.2, screenSize.width / max(1, screenSize.height)))
@@ -56,9 +56,6 @@ private struct ScreenLayoutPreview: View {
                 let menuH: CGFloat = 9, usableH = max(20, h - menuH - 10)
                 let sx = w / max(1, screenSize.width), sy = usableH / max(1, screenSize.height)
                 let winW = max(36, min(w - 6, plannedSize.width * sx)), winH = max(24, min(usableH - 4, plannedSize.height * sy))
-                let mx = CGFloat(config.placement.screenMargin) * sx, my = CGFloat(config.placement.screenMargin) * sy
-                let stepX = max(3, CGFloat(config.placement.cascadeOffsetX) * sx), stepY = max(3, CGFloat(config.placement.cascadeOffsetY) * sy)
-                let count = config.placement.mode == .cascade ? 3 : 1
                 let centerX = w / 2, centerY = menuH + usableH / 2
                 let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
 
@@ -81,21 +78,11 @@ private struct ScreenLayoutPreview: View {
                         RoundedRectangle(cornerRadius: 3, style: .continuous).fill(.white.opacity(0.18)).frame(width: w * 0.36, height: 5).padding(.bottom, 3)
                     }
 
-                    if config.placement.screenMargin > 0 {
-                        RoundedRectangle(cornerRadius: 4, style: .continuous)
-                            .strokeBorder(.white.opacity(0.14), style: StrokeStyle(lineWidth: 0.8, dash: [3, 3]))
-                            .frame(width: max(12, w - mx * 2), height: max(12, usableH - my * 2))
-                            .position(x: centerX, y: centerY)
-                    }
-
-                    ForEach(0..<count, id: \.self) { idx in
-                        let isTop = idx == count - 1, off = CGFloat(idx) - (config.placement.mode == .cascade ? 1.0 : 0.0)
-                        miniWindow(width: winW, height: winH, label: isTop ? "\(Int(plannedSize.width)) × \(Int(plannedSize.height))" : nil, isActive: isTop)
-                            .position(
-                                x: axisCenter(centerX, off, stepX, mx + winW / 2, w - mx - winW / 2, -w * 0.08),
-                                y: axisCenter(centerY, off, stepY, menuH + my + winH / 2, menuH + usableH - my - winH / 2, -usableH * 0.06)
-                            )
-                    }
+                    miniWindow(width: winW, height: winH, label: "\(Int(plannedSize.width)) × \(Int(plannedSize.height))", isActive: true)
+                        .position(
+                            x: axisCenter(centerX, winW / 2, w - winW / 2, -w * 0.08),
+                            y: axisCenter(centerY, menuH + winH / 2, menuH + usableH - winH / 2, -usableH * 0.06)
+                        )
                 }
                 .frame(width: w, height: h).clipShape(shape)
                 .overlay(shape.strokeBorder(.white.opacity(0.16), lineWidth: 1))
@@ -119,12 +106,8 @@ private struct ScreenLayoutPreview: View {
         }
     }
 
-    private func axisCenter(_ base: CGFloat, _ off: CGFloat, _ step: CGFloat, _ minC: CGFloat, _ maxC: CGFloat, _ keepShift: CGFloat) -> CGFloat {
-        switch config.placement.mode {
-        case .center: base
-        case .cascade: maxC >= minC ? min(max(base + off * step, minC), maxC) : base
-        case .keepOrigin: max(minC, min(maxC, base + keepShift))
-        }
+    private func axisCenter(_ base: CGFloat, _ minC: CGFloat, _ maxC: CGFloat, _ systemShift: CGFloat) -> CGFloat {
+        config.placement.alwaysCenter ? base : max(minC, min(maxC, base + systemShift))
     }
 
     @ViewBuilder
@@ -314,27 +297,7 @@ private struct SettingsView: View {
                     }
 
                     settingsSection("窗口位置", icon: "macwindow") {
-                        settingsRow("定位方式") {
-                            Picker("", selection: $state.config.placement.mode) {
-                                Text("多窗口错位").tag(PlacementMode.cascade)
-                                Text("屏幕居中").tag(PlacementMode.center)
-                                Text("保持原位置").tag(PlacementMode.keepOrigin)
-                            }
-                            .labelsHidden().frame(width: 148)
-                        }
-                        rowDivider
-                        settingsRow("屏幕最小边距") {
-                            CompactNumberStepper(suffix: "pt", value: $state.config.placement.screenMargin, range: 0...120, step: 4, fieldWidth: 52)
-                        }
-                        if state.config.placement.mode == .cascade {
-                            rowDivider
-                            settingsRow("错位偏移") {
-                                HStack(spacing: 12) {
-                                    CompactNumberStepper(prefix: "水平", value: $state.config.placement.cascadeOffsetX, range: 0...120, step: 4, fieldWidth: 48)
-                                    CompactNumberStepper(prefix: "垂直", value: $state.config.placement.cascadeOffsetY, range: 0...120, step: 4, fieldWidth: 48)
-                                }
-                            }
-                        }
+                        toggleRow("总是居中 Finder 窗口", isOn: $state.config.placement.alwaysCenter)
                     }
 
                     settingsSection("文件选择窗口（打开 / 存储）", icon: "folder.badge.gearshape") {

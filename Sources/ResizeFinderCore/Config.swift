@@ -1,7 +1,6 @@
 import Foundation
 
 public enum SizingMode: String, Codable, Sendable, Equatable { case fixed, ratio }
-public enum PlacementMode: String, Codable, Sendable, Equatable { case center, cascade, keepOrigin }
 
 public struct SizingConfig: Codable, Sendable, Equatable {
     public var mode: SizingMode
@@ -18,12 +17,11 @@ public struct SizingConfig: Codable, Sendable, Equatable {
 }
 
 public struct PlacementConfig: Codable, Sendable, Equatable {
-    public var mode: PlacementMode
-    public var screenMargin, cascadeOffsetX, cascadeOffsetY: Double
+    public var alwaysCenter: Bool
     public static let `default` = PlacementConfig()
 
-    public init(mode: PlacementMode = .cascade, screenMargin: Double = 24, cascadeOffsetX: Double = 28, cascadeOffsetY: Double = 28) {
-        (self.mode, self.screenMargin, self.cascadeOffsetX, self.cascadeOffsetY) = (mode, screenMargin, cascadeOffsetX, cascadeOffsetY)
+    public init(alwaysCenter: Bool = true) {
+        self.alwaysCenter = alwaysCenter
     }
 }
 
@@ -106,8 +104,6 @@ public struct AppConfig: Codable, Sendable, Equatable {
             (sizing.widthRatio > 0 && sizing.widthRatio <= 1 && sizing.heightRatio > 0 && sizing.heightRatio <= 1, "sizing.widthRatio and sizing.heightRatio must be in (0, 1]"),
             (sizing.minWidth > 0 && sizing.minHeight > 0, "sizing.minWidth and sizing.minHeight must be > 0"),
             (fileDialogs.width > 0 && fileDialogs.height > 0, "fileDialogs.width and fileDialogs.height must be > 0"),
-            (placement.screenMargin >= 0, "placement.screenMargin must be >= 0"),
-            (placement.cascadeOffsetX >= 0 && placement.cascadeOffsetY >= 0, "placement.cascadeOffsetX and cascadeOffsetY must be >= 0"),
             (timing.settleDelayMs >= 0 && timing.retryCount >= 0 && timing.retryIntervalMs >= 0, "timing values must be >= 0"),
             (timing.permissionPollIntervalSec > 0, "timing.permissionPollIntervalSec must be > 0"),
         ]
@@ -116,10 +112,17 @@ public struct AppConfig: Codable, Sendable, Equatable {
 
     public static func decode(from data: Data) throws -> AppConfig {
         let mergedData: Data
-        if let overrideDict = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+        if var overrideDict = try JSONSerialization.jsonObject(with: data) as? [String: Any],
            let defaultData = try? JSONEncoder().encode(AppConfig.default),
            let defaultDict = try JSONSerialization.jsonObject(with: defaultData) as? [String: Any]
         {
+            if var placement = overrideDict["placement"] as? [String: Any],
+               placement["alwaysCenter"] == nil,
+               let legacyMode = placement["mode"] as? String
+            {
+                placement["alwaysCenter"] = (legacyMode != "keepOrigin")
+                overrideDict["placement"] = placement
+            }
             mergedData = try JSONSerialization.data(withJSONObject: deepMerge(defaultDict, with: overrideDict))
         } else {
             mergedData = data

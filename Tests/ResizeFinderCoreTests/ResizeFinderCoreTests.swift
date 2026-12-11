@@ -21,7 +21,7 @@ struct ConfigTests {
             "widthRatio": 0.7
           },
           "placement": {
-            "mode": "center"
+            "alwaysCenter": false
           }
         }
         """
@@ -29,9 +29,34 @@ struct ConfigTests {
         #expect(config.sizing.mode == .ratio)
         #expect(config.sizing.widthRatio == 0.7)
         #expect(config.sizing.heightRatio == AppConfig.default.sizing.heightRatio)
-        #expect(config.placement.mode == .center)
-        #expect(config.placement.screenMargin == AppConfig.default.placement.screenMargin)
+        #expect(config.placement.alwaysCenter == false)
         #expect(config.filtering == AppConfig.default.filtering)
+    }
+
+    @Test("Legacy placement JSON migrates mode and ignores removed screenMargin")
+    func legacyPlacementMigration() throws {
+        let keepOriginJSON = """
+        {
+          "placement": {
+            "mode": "keepOrigin",
+            "screenMargin": 24,
+            "cascadeOffsetX": 28
+          }
+        }
+        """
+        let keepOriginConfig = try AppConfig.decode(from: Data(keepOriginJSON.utf8))
+        #expect(keepOriginConfig.placement.alwaysCenter == false)
+
+        let centerJSON = """
+        {
+          "placement": {
+            "mode": "center",
+            "screenMargin": 0
+          }
+        }
+        """
+        let centerConfig = try AppConfig.decode(from: Data(centerJSON.utf8))
+        #expect(centerConfig.placement.alwaysCenter == true)
     }
 
     @Test("Invalid ratio throws validation error")
@@ -40,20 +65,6 @@ struct ConfigTests {
         {
           "sizing": {
             "widthRatio": 1.5
-          }
-        }
-        """
-        #expect(throws: ConfigError.self) {
-            _ = try AppConfig.decode(from: Data(json.utf8))
-        }
-    }
-
-    @Test("Negative margin throws validation error")
-    func negativeMarginFails() {
-        let json = """
-        {
-          "placement": {
-            "screenMargin": -10
           }
         }
         """
@@ -73,7 +84,7 @@ struct ConfigTests {
         config.enabled = false
         config.sizing.mode = .ratio
         config.sizing.widthRatio = 0.7
-        config.placement.mode = .center
+        config.placement.alwaysCenter = false
 
         try config.save(to: configURL)
         let reloaded = try AppConfig.load(from: configURL)
@@ -130,7 +141,7 @@ struct GeometryTests {
         #expect(selected == secondary)
     }
 
-    @Test("Fixed sizing clamps to visible frame minus margins on smaller screens")
+    @Test("Fixed sizing clamps to visible frame on smaller screens")
     func clampsFixedSize() {
         let smallScreen = ScreenDescriptor(
             frame: CGRect(x: 0, y: 0, width: 1280, height: 800),
@@ -140,13 +151,12 @@ struct GeometryTests {
         config.sizing.mode = .fixed
         config.sizing.width = 1600
         config.sizing.height = 1000
-        config.placement.screenMargin = 20
 
         let size = WindowFramePlanner.targetSize(on: smallScreen, config: config)
-        #expect(size == CGSize(width: 1240, height: 695))
+        #expect(size == CGSize(width: 1280, height: 735))
     }
 
-    @Test("Ratio sizing computes proportional size within visible frame")
+    @Test("Ratio sizing computes proportional size and centers by default")
     func ratioSizing() {
         let screen = ScreenDescriptor(
             frame: CGRect(x: 0, y: 0, width: 2000, height: 1200),
@@ -156,58 +166,19 @@ struct GeometryTests {
         config.sizing.mode = .ratio
         config.sizing.widthRatio = 0.75
         config.sizing.heightRatio = 0.80
-        config.placement.mode = .center
+
+        #expect(config.placement.alwaysCenter == true)
 
         let frame = WindowFramePlanner.targetFrame(
             for: CGRect(x: 100, y: 100, width: 920, height: 464),
             on: screen,
-            existingWindowFrames: [],
             config: config
         )
         #expect(frame.size == CGSize(width: 1500, height: 880))
         #expect(frame.origin == CGPoint(x: 250, y: 140))
     }
 
-    @Test("Cascade mode offsets from occupied window positions")
-    func cascadeAvoidsOverlap() {
-        let screen = ScreenDescriptor(
-            frame: CGRect(x: 0, y: 0, width: 1710, height: 1107),
-            visibleFrame: CGRect(x: 0, y: 37, width: 1710, height: 1020)
-        )
-        var config = AppConfig.default
-        config.sizing.mode = .fixed
-        config.sizing.width = 1280
-        config.sizing.height = 820
-        config.placement.mode = .cascade
-        config.placement.cascadeOffsetX = 28
-        config.placement.cascadeOffsetY = 28
-
-        let first = WindowFramePlanner.targetFrame(
-            for: CGRect(x: 395, y: 318, width: 920, height: 492),
-            on: screen,
-            existingWindowFrames: [],
-            config: config
-        )
-        #expect(first == CGRect(x: 215, y: 137, width: 1280, height: 820))
-
-        let second = WindowFramePlanner.targetFrame(
-            for: CGRect(x: 395, y: 318, width: 920, height: 492),
-            on: screen,
-            existingWindowFrames: [first],
-            config: config
-        )
-        #expect(second == CGRect(x: 243, y: 165, width: 1280, height: 820))
-
-        let third = WindowFramePlanner.targetFrame(
-            for: CGRect(x: 395, y: 318, width: 920, height: 492),
-            on: screen,
-            existingWindowFrames: [first, second],
-            config: config
-        )
-        #expect(third == CGRect(x: 271, y: 193, width: 1280, height: 820))
-    }
-
-    @Test("KeepOrigin mode preserves origin while clamping into visible bounds")
+    @Test("Disabling alwaysCenter preserves origin while clamping into visible bounds")
     func keepOriginClamps() {
         let screen = ScreenDescriptor(
             frame: CGRect(x: 0, y: 0, width: 1710, height: 1107),
@@ -217,17 +188,15 @@ struct GeometryTests {
         config.sizing.mode = .fixed
         config.sizing.width = 1280
         config.sizing.height = 820
-        config.placement.mode = .keepOrigin
-        config.placement.screenMargin = 20
+        config.placement.alwaysCenter = false
 
         let frame = WindowFramePlanner.targetFrame(
             for: CGRect(x: 1000, y: 600, width: 920, height: 464),
             on: screen,
-            existingWindowFrames: [],
             config: config
         )
-        // maxX = 1710 - 1280 - 20 = 410; maxY = 37 + 1020 - 820 - 20 = 217
-        #expect(frame == CGRect(x: 410, y: 217, width: 1280, height: 820))
+        // maxX = 1710 - 1280 = 430; maxY = 37 + 1020 - 820 = 237
+        #expect(frame == CGRect(x: 430, y: 237, width: 1280, height: 820))
     }
 }
 
@@ -398,7 +367,6 @@ struct FileDialogTests {
         config.fileDialogs.useSameSizeAsFinder = false
         config.fileDialogs.width = 1100
         config.fileDialogs.height = 740
-        config.placement.screenMargin = 24
 
         let frame = WindowFramePlanner.targetFrameForFileDialog(
             for: CGRect(x: 400, y: 200, width: 800, height: 500),
@@ -409,7 +377,7 @@ struct FileDialogTests {
         #expect(frame == CGRect(x: 305, y: 178, width: 1100, height: 740))
     }
 
-    @Test("Sheet file dialog preserves origin and clamps height to screen bottom margin")
+    @Test("Sheet file dialog preserves origin and clamps height to screen bottom")
     func sheetPreservesOriginAndClampsHeight() {
         let screen = ScreenDescriptor(
             frame: CGRect(x: 0, y: 0, width: 1710, height: 1112),
@@ -419,9 +387,8 @@ struct FileDialogTests {
         config.fileDialogs.useSameSizeAsFinder = false
         config.fileDialogs.width = 1100
         config.fileDialogs.height = 800
-        config.placement.screenMargin = 24
 
-        // Sheet pinned at y = 400; visible.maxY - margin = 1052 - 24 = 1028 -> max height = 628
+        // Sheet pinned at y = 400; visible.maxY = 1052 -> max height = 652
         let frame = WindowFramePlanner.targetFrameForFileDialog(
             for: CGRect(x: 350, y: 400, width: 780, height: 480),
             isSheet: true,
@@ -429,7 +396,7 @@ struct FileDialogTests {
             config: config
         )
         #expect(frame.origin == CGPoint(x: 350, y: 400))
-        #expect(frame.size == CGSize(width: 1100, height: 628))
+        #expect(frame.size == CGSize(width: 1100, height: 652))
     }
 
     @Test("File dialog can inherit Finder sizing when configured")

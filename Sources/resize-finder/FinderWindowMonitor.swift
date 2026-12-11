@@ -65,7 +65,7 @@ final class FinderWindowMonitor {
     func updateConfig(_ newConfig: AppConfig) {
         config = newConfig
         fileDialogMonitor.updateConfig(newConfig)
-        logger.debug("Updated monitor config (enabled=\(newConfig.enabled), sizing=\(newConfig.sizing.mode.rawValue), placement=\(newConfig.placement.mode.rawValue), fileDialogs=\(newConfig.fileDialogs.enabled)).")
+        logger.debug("Updated monitor config (enabled=\(newConfig.enabled), sizing=\(newConfig.sizing.mode.rawValue), alwaysCenter=\(newConfig.placement.alwaysCenter), fileDialogs=\(newConfig.fileDialogs.enabled)).")
     }
 
     func start() {
@@ -74,7 +74,7 @@ final class FinderWindowMonitor {
             options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
             reason: "Monitor Finder windows for automatic resizing"
         )
-        logger.info("Starting Finder window monitor (enabled=\(config.enabled), dryRun=\(dryRun), sizing=\(config.sizing.mode.rawValue), placement=\(config.placement.mode.rawValue), fileDialogs=\(config.fileDialogs.enabled))")
+        logger.info("Starting Finder window monitor (enabled=\(config.enabled), dryRun=\(dryRun), sizing=\(config.sizing.mode.rawValue), alwaysCenter=\(config.placement.alwaysCenter), fileDialogs=\(config.fileDialogs.enabled))")
         registerWorkspaceObservers()
         fileDialogMonitor.start()
         ensureTrustedAndAttach()
@@ -248,19 +248,9 @@ final class FinderWindowMonitor {
             if case .ignored(let reason) = result {
                 return .ignored(title: snap.title, reason: reason, transient: WindowClassifier.isTransientlyUnready(snap, classification: result), rememberIgnored: true)
             }
-            let identityKey = AXHelper.windowIdentityKey(of: window)
             return .matched(title: snap.title?.isEmpty == false ? snap.title! : "Finder", frame: snap.frame, isSheet: false) { screen, current in
-                WindowFramePlanner.targetFrame(for: current, on: screen, existingWindowFrames: self.existingBrowserWindowFrames(excludingKey: identityKey), config: self.config)
+                WindowFramePlanner.targetFrame(for: current, on: screen, config: self.config)
             }
-        }
-    }
-
-    private func existingBrowserWindowFrames(excludingKey: UInt64) -> [CGRect] {
-        guard let appElement = observerHandle?.appElement else { return [] }
-        return AXHelper.elementArrayAttribute(kAXWindowsAttribute, of: appElement).compactMap { win in
-            guard AXHelper.windowIdentityKey(of: win) != excludingKey else { return nil }
-            let snap = AXHelper.snapshot(of: win)
-            return WindowClassifier.classify(snap, config: config.filtering).isBrowserWindow ? snap.frame : nil
         }
     }
 }

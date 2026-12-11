@@ -35,10 +35,7 @@
     "verbose": false
   },
   "placement": {
-    "cascadeOffsetX": 28,
-    "cascadeOffsetY": 28,
-    "mode": "cascade",
-    "screenMargin": 24
+    "alwaysCenter": true
   },
   "sizing": {
     "height": 820,
