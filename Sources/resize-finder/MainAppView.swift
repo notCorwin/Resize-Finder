@@ -208,13 +208,6 @@ private struct SettingsView: View {
                 settingsSection("后台与启动", icon: "power") {
                     toggleRow("登录 macOS 时自动在后台启动", isOn: Binding(get: { state.launchAtLoginEnabled }, set: { state.setLaunchAtLogin($0) }))
                     if let note = state.launchAtLoginStatusNote { cardNoticeRow(note, color: .orange) }
-                    if let event = state.lastResizeEvent {
-                        rowDivider
-                        settingsRow("最近调整") {
-                            Text("「\(event.title)」 \(Int(event.fromFrame.width))×\(Int(event.fromFrame.height)) → \(Int(event.toFrame.width))×\(Int(event.toFrame.height))")
-                                .font(.callout.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                        }
-                    }
                     if let err = state.saveError { cardNoticeRow("保存配置失败：\(err)", color: .red) }
                 }
             }

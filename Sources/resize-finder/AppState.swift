@@ -27,7 +27,6 @@ final class AppState: ObservableObject {
     @Published var launchAtLoginEnabled = false
     @Published var launchAtLoginStatusNote: String?
     @Published var hasCompletedOnboarding: Bool
-    @Published var lastResizeEvent: ResizeEvent?
     @Published var resizedCount = 0
     @Published var captureFeedback: CaptureFeedback?
     @Published var openFinderWindows: [OpenFinderWindow] = []
@@ -57,8 +56,7 @@ final class AppState: ObservableObject {
             self?.isFinderAttached = $0.isAttached
             self?.refreshOpenFinderWindowsIfVisible()
         }
-        monitor.onResizeEvent = { [weak self] in
-            self?.lastResizeEvent = $0
+        monitor.onResizeEvent = { [weak self] _ in
             self?.resizedCount += 1
             self?.refreshOpenFinderWindowsIfVisible()
         }
