@@ -38,6 +38,7 @@ final class FinderWindowMonitor {
     private let fileDialogMonitor: FileDialogMonitor
     private var permissionTimer: Timer?
     private var attachRetryWorkItem: DispatchWorkItem?
+    private var activationScanWorkItem: DispatchWorkItem?
     private var backgroundActivity: NSObjectProtocol?
     private var workspaceObservers: [NSObjectProtocol] = []
     private var didLogMissingPermission = false, hasPromptedForPermission = false, isStopped = false
@@ -139,12 +140,21 @@ final class FinderWindowMonitor {
             AXHelper.observeWorkspace(NSWorkspace.didActivateApplicationNotification) { [weak self] app in
                 guard let self, !self.isStopped, app?.bundleIdentifier == finderBundleIdentifier, let pid = app?.processIdentifier else { return }
                 guard AXHelper.isTrusted(prompt: false) else { self.ensureTrustedAndAttach(); return }
-                if self.observerHandle?.pid != pid { self.attach(to: pid, attempt: 0) }
+                if self.observerHandle?.pid != pid {
+                    self.attach(to: pid, attempt: 0)
+                } else {
+                    self.scanUnhandledWindows()
+                    self.scheduleActivationScan()
+                }
             },
             AXHelper.observeWorkspace(NSWorkspace.didWakeNotification) { [weak self] _ in
-                guard let self, !self.isStopped else { return }
-                guard AXHelper.isTrusted(prompt: false) else { self.ensureTrustedAndAttach(); return }
-                if let pid = self.runningFinderPID() { self.attach(to: pid, attempt: 0, forceReattach: true, preserveHandled: self.observerHandle?.pid == pid) }
+                self?.reattachAfterSystemTransition()
+            },
+            AXHelper.observeWorkspace(NSWorkspace.screensDidWakeNotification) { [weak self] _ in
+                self?.reattachAfterSystemTransition()
+            },
+            AXHelper.observeWorkspace(NSWorkspace.sessionDidBecomeActiveNotification) { [weak self] _ in
+                self?.reattachAfterSystemTransition()
             },
         ]
     }
@@ -171,9 +181,37 @@ final class FinderWindowMonitor {
         }
     }
 
+    private func reattachAfterSystemTransition() {
+        guard !isStopped else { return }
+        guard AXHelper.isTrusted(prompt: false) else { ensureTrustedAndAttach(); return }
+        if let pid = runningFinderPID() {
+            attach(to: pid, attempt: 0, forceReattach: true, preserveHandled: observerHandle?.pid == pid)
+        }
+    }
+
+    private func scheduleActivationScan() {
+        activationScanWorkItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.scanUnhandledWindows() } }
+        activationScanWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: item)
+    }
+
+    private func scanUnhandledWindows() {
+        guard !isStopped, let appElement = observerHandle?.appElement else { return }
+        for window in AXHelper.elementArrayAttribute(kAXWindowsAttribute, of: appElement) {
+            enqueue(window)
+        }
+    }
+
     private func scheduleAttach(pid: pid_t, delay: TimeInterval, attempt: Int, preserveHandled: Bool = false) {
         attachRetryWorkItem?.cancel()
-        let item = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.attach(to: pid, attempt: attempt, preserveHandled: preserveHandled) } }
+        let item = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, !self.isStopped else { return }
+                let targetPID = self.runningFinderPID() ?? pid
+                self.attach(to: targetPID, attempt: attempt, preserveHandled: preserveHandled)
+            }
+        }
         attachRetryWorkItem = item
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
     }
@@ -197,7 +235,8 @@ final class FinderWindowMonitor {
             onEvent: { [weak self] notification, element in self?.handleAXNotification(notification, element: element) }
         )
         guard let handle else {
-            if attempt < 5 { scheduleAttach(pid: pid, delay: 0.5, attempt: attempt + 1, preserveHandled: preserveHandled) }
+            let nextDelay: TimeInterval = attempt < 5 ? 0.5 : 3.0
+            scheduleAttach(pid: pid, delay: nextDelay, attempt: attempt + 1, preserveHandled: preserveHandled)
             return
         }
 
@@ -211,13 +250,14 @@ final class FinderWindowMonitor {
 
     private func detachObserver() {
         attachRetryWorkItem?.cancel(); attachRetryWorkItem = nil
+        activationScanWorkItem?.cancel(); activationScanWorkItem = nil
         pipeline.reset()
         observerHandle?.invalidate(); observerHandle = nil
         onStatusChange?(currentStatus)
     }
 
     private func liveWindowKeys(from appElement: AXUIElement, pid: pid_t) -> Set<UInt64> {
-        var keys = Set(AXHelper.windowIDs(forPID: pid).map(AXHelper.windowIdentityKey(forWindowID:)))
+        var keys = Set(AXHelper.windowIDs(forPID: pid, normalLayerOnly: true).map(AXHelper.windowIdentityKey(forWindowID:)))
         AXHelper.elementArrayAttribute(kAXWindowsAttribute, of: appElement).forEach { keys.insert(AXHelper.windowIdentityKey(of: $0)) }
         return keys
     }
@@ -231,10 +271,19 @@ final class FinderWindowMonitor {
         guard !isStopped else { return }
         if notification == kAXUIElementDestroyedNotification { pipeline.handleDestroyed(element) }
         else if notification == kAXWindowCreatedNotification { enqueue(element) }
-        else if (notification == kAXFocusedWindowChangedNotification || notification == kAXMainWindowChangedNotification),
-                let appElement = observerHandle?.appElement,
-                let target = AXHelper.resolveFocusChangedWindow(element: element, notification: notification, appElement: appElement)
-        { enqueue(target) }
+        else if notification == kAXFocusedWindowChangedNotification || notification == kAXMainWindowChangedNotification {
+            if let appElement = observerHandle?.appElement,
+               let target = AXHelper.resolveFocusChangedWindow(element: element, notification: notification, appElement: appElement)
+            {
+                enqueue(target)
+            } else {
+                scanUnhandledWindows()
+            }
+        } else if notification == kAXTitleChangedNotification,
+                  AXHelper.stringAttribute(kAXRoleAttribute, of: element) == kAXWindowRole
+        {
+            enqueue(element)
+        }
         onWindowsChanged?()
     }
 

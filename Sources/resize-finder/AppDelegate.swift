@@ -21,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         self.startInBackground = startInBackground
         self.logger = logger
         super.init()
+        state.onCommitPendingEdits = { [weak self] in self?.commitPendingEdits() }
         state.onHideToBackground = { [weak self] in self?.hideToBackground() }
         state.onQuitApp = { [weak self] in self?.quitApp() }
     }
@@ -56,8 +57,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         guard !isQuitting else { return }
+        commitPendingEdits()
         logger.debug("Main window closed; switching to silent background mode.")
         enterBackgroundMode()
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        commitPendingEdits()
     }
 
     func windowDidMiniaturize(_ notification: Notification) {
@@ -81,13 +87,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc func hideToBackground() {
+        commitPendingEdits()
         window?.orderOut(nil)
         enterBackgroundMode()
     }
 
     @objc func quitApp() {
+        commitPendingEdits()
         isQuitting = true
         NSApp.terminate(nil)
+    }
+
+    private func commitPendingEdits() {
+        guard let win = window, win.firstResponder is NSTextView else { return }
+        win.makeFirstResponder(nil)
     }
 
     private func enterBackgroundMode() {

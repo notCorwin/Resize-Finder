@@ -185,6 +185,15 @@ private extension View {
     }
 
     @ViewBuilder
+    func onValueChange<V: Equatable>(of value: V, perform: @escaping (V) -> Void) -> some View {
+        if #available(macOS 14.0, *) {
+            onChange(of: value) { _, newValue in perform(newValue) }
+        } else {
+            onChange(of: value, perform: perform)
+        }
+    }
+
+    @ViewBuilder
     func onHeightChange(_ perform: @escaping (CGFloat) -> Void) -> some View {
         background(
             GeometryReader { geo in
@@ -320,15 +329,17 @@ private extension View {
 ) -> some View {
     let fixed = mode == .fixed
     let suffix = fixed ? "px" : "%"
+    let minWidth = min(max(sizing.wrappedValue.minWidth, 1), 4096)
+    let minHeight = min(max(sizing.wrappedValue.minHeight, 1), 2560)
     HStack(spacing: spacing) {
         CompactNumberField(
             prefix: "宽", suffix: suffix, value: fixed ? sizing.width : percentBinding(for: sizing.widthRatio),
-            range: fixed ? 640...4096 : 35...100
+            range: fixed ? minWidth...4096 : 35...100
         )
         if showMultiply { Text("×").font(.callout).foregroundStyle(.tertiary) }
         CompactNumberField(
             prefix: "高", suffix: suffix, value: fixed ? sizing.height : percentBinding(for: sizing.heightRatio),
-            range: fixed ? 420...2560 : 35...100
+            range: fixed ? minHeight...2560 : 35...100
         )
     }
 }
@@ -383,13 +394,64 @@ private struct CompactNumberField: View {
     @Binding var value: Double
     let range: ClosedRange<Double>
 
+    @State private var text: String
+    @FocusState private var isFocused: Bool
+
+    init(prefix: String, suffix: String, value: Binding<Double>, range: ClosedRange<Double>) {
+        self.prefix = prefix
+        self.suffix = suffix
+        self._value = value
+        self.range = range
+        self._text = State(initialValue: String(Int(value.wrappedValue.rounded())))
+    }
+
     var body: some View {
         HStack(spacing: 5) {
             Text(prefix).font(.callout).foregroundStyle(.secondary).fixedSize()
-            TextField("", value: Binding(get: { Int(value.rounded()) }, set: { value = min(max(Double($0), range.lowerBound), range.upperBound) }), format: .number.grouping(.never))
-                .labelsHidden().textFieldStyle(.roundedBorder).multilineTextAlignment(.center).monospacedDigit().frame(width: 58)
+            TextField("", text: $text)
+                .labelsHidden()
+                .textFieldStyle(.roundedBorder)
+                .multilineTextAlignment(.center)
+                .monospacedDigit()
+                .frame(width: 58)
+                .focused($isFocused)
+                .onSubmit(commitAndNormalize)
+                .onValueChange(of: text) { newText in
+                    let digitsOnly = String(newText.filter { $0.isASCII && $0.isNumber }.prefix(5))
+                    if digitsOnly != newText {
+                        text = digitsOnly
+                        return
+                    }
+                    if let parsed = Int(digitsOnly) {
+                        let candidate = Double(parsed)
+                        if range.contains(candidate) && value.rounded() != candidate {
+                            value = candidate
+                        }
+                    }
+                }
+                .onValueChange(of: isFocused) { focused in
+                    if !focused { commitAndNormalize() }
+                }
+                .onValueChange(of: value) { newValue in
+                    let formatted = String(Int(newValue.rounded()))
+                    if Int(text) != Int(newValue.rounded()) {
+                        text = formatted
+                    }
+                }
+                .onDisappear(perform: commitAndNormalize)
             Text(suffix).font(.callout).foregroundStyle(.secondary).fixedSize()
         }
         .fixedSize()
+    }
+
+    private func commitAndNormalize() {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let parsed = Int(trimmed) {
+            let clamped = min(max(Double(parsed), range.lowerBound), range.upperBound)
+            if value != clamped { value = clamped }
+            text = String(Int(clamped.rounded()))
+        } else {
+            text = String(Int(value.rounded()))
+        }
     }
 }

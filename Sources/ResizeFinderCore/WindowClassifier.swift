@@ -142,10 +142,12 @@ public enum FileDialogClassifier {
     public static func isTransientlyUnready(_ snapshot: FileDialogSnapshot, classification: FileDialogClassification) -> Bool {
         guard case .ignored(let reason) = classification, !snapshot.isMinimized, !snapshot.isFullScreen else { return false }
         if isMissingOrUnknown(snapshot.role) || (snapshot.role == "AXWindow" && isMissingOrUnknown(snapshot.subrole)) { return true }
+        let loweredID = snapshot.identifier?.lowercased() ?? ""
+        if loweredID.contains("alert") { return false }
         if snapshot.hasFileDialogIdentifier || matchesPanelIdentifier(snapshot.identifier) || snapshot.isFromPanelService {
             return !snapshot.isSizeSettable || reason.contains("browser") || reason.contains("collapsed")
         }
         let isSheetOrDialog = snapshot.role == "AXSheet" || snapshot.subrole == "AXSheet" || snapshot.subrole == "AXDialog"
-        return isSheetOrDialog && (!snapshot.isSizeSettable || !snapshot.hasSplitGroup)
+        return isSheetOrDialog && (!snapshot.isSizeSettable || !snapshot.hasSplitGroup || !snapshot.hasFileBrowserView || !snapshot.hasFileActionButton)
     }
 }

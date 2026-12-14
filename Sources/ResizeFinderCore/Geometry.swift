@@ -17,6 +17,13 @@ public enum CoordinateConverter {
 }
 
 public enum WindowFramePlanner {
+    public static func isReadyFrame(_ frame: CGRect, minimumDimension: CGFloat = 100) -> Bool {
+        !frame.isNull && !frame.isInfinite
+            && frame.origin.x.isFinite && frame.origin.y.isFinite
+            && frame.width.isFinite && frame.height.isFinite
+            && frame.width >= minimumDimension && frame.height >= minimumDimension
+    }
+
     public static func selectScreen(for windowFrame: CGRect, screens: [ScreenDescriptor]) -> ScreenDescriptor? {
         guard !screens.isEmpty else { return nil }
         if let best = screens.compactMap({ s -> (ScreenDescriptor, CGFloat)? in
@@ -100,5 +107,26 @@ public enum WindowFramePlanner {
     private static func squaredDistance(from p: CGPoint, to r: CGRect) -> CGFloat {
         let dx = max(r.minX - p.x, 0, p.x - r.maxX), dy = max(r.minY - p.y, 0, p.y - r.maxY)
         return dx * dx + dy * dy
+    }
+}
+
+public enum WindowResizeRetryPolicy {
+    public static let minimumEffectiveRetryCount = 12
+    public static let maxIntervalMs = 180
+
+    public static func effectiveRetryCount(configured: Int) -> Int {
+        guard configured > 0 else { return 0 }
+        return max(configured, minimumEffectiveRetryCount)
+    }
+
+    public static func retryDelayMs(attempt: Int, baseIntervalMs: Int) -> Int {
+        guard baseIntervalMs > 0 else { return 0 }
+        let multiplier: Double = switch attempt {
+        case ...1: 1.0
+        case 2...4: 1.5
+        case 5...7: 2.0
+        default: 3.0
+        }
+        return min(max(baseIntervalMs, Int((Double(baseIntervalMs) * multiplier).rounded())), max(baseIntervalMs, maxIntervalMs))
     }
 }

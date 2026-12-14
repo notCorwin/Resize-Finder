@@ -65,6 +65,7 @@ final class AppState: ObservableObject {
     private var captureFeedbackDismissTask: Task<Void, Never>?
     private var isMainWindowVisible = false
     private var openWindowsPollTimer: Timer?
+    var onCommitPendingEdits: (() -> Void)?
     var onHideToBackground: (() -> Void)?
     var onQuitApp: (() -> Void)?
 
@@ -187,14 +188,15 @@ final class AppState: ObservableObject {
     }
 
     func completeOnboarding(enableLaunchAtLogin: Bool) {
+        onCommitPendingEdits?()
         if enableLaunchAtLogin { setLaunchAtLogin(true) }
         hasCompletedOnboarding = true
         UserDefaults.standard.set(true, forKey: Self.onboardingKey)
         hideToBackground()
     }
 
-    func hideToBackground() { persistConfig(); onHideToBackground?() }
-    func quitApp() { persistConfig(); onQuitApp?() }
+    func hideToBackground() { onCommitPendingEdits?(); persistConfig(); onHideToBackground?() }
+    func quitApp() { onCommitPendingEdits?(); persistConfig(); onQuitApp?() }
 
     private func persistConfig() {
         do { try config.save(to: configURL); saveError = nil }

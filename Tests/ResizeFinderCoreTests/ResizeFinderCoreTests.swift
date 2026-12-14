@@ -198,6 +198,37 @@ struct GeometryTests {
         // maxX = 1710 - 1280 = 430; maxY = 37 + 1020 - 820 = 237
         #expect(frame == CGRect(x: 430, y: 237, width: 1280, height: 820))
     }
+
+    @Test("Rejects unready zero, placeholder, and non-finite window frames")
+    func frameReadinessCheck() {
+        #expect(!WindowFramePlanner.isReadyFrame(.zero))
+        #expect(!WindowFramePlanner.isReadyFrame(.null))
+        #expect(!WindowFramePlanner.isReadyFrame(.infinite))
+        #expect(!WindowFramePlanner.isReadyFrame(CGRect(x: 0, y: 612, width: 54, height: 54)))
+        #expect(!WindowFramePlanner.isReadyFrame(CGRect(x: 100, y: 100, width: 400, height: 80)))
+        #expect(WindowFramePlanner.isReadyFrame(CGRect(x: 0, y: 44, width: 500, height: 500)))
+        #expect(WindowFramePlanner.isReadyFrame(CGRect(x: 215, y: 138, width: 1280, height: 820)))
+    }
+
+    @Test("Retry policy uses progressive backoff and respects zero retryCount")
+    func retryPolicySchedule() {
+        #expect(WindowResizeRetryPolicy.effectiveRetryCount(configured: 0) == 0)
+        #expect(WindowResizeRetryPolicy.effectiveRetryCount(configured: 8) >= 12)
+        #expect(WindowResizeRetryPolicy.effectiveRetryCount(configured: 20) == 20)
+
+        let d0 = WindowResizeRetryPolicy.retryDelayMs(attempt: 0, baseIntervalMs: 50)
+        let d3 = WindowResizeRetryPolicy.retryDelayMs(attempt: 3, baseIntervalMs: 50)
+        let d6 = WindowResizeRetryPolicy.retryDelayMs(attempt: 6, baseIntervalMs: 50)
+        let d9 = WindowResizeRetryPolicy.retryDelayMs(attempt: 9, baseIntervalMs: 50)
+        #expect(d0 == 50)
+        #expect(d3 > d0)
+        #expect(d6 >= d3)
+        #expect(d9 >= d6)
+
+        let totalMs = (0..<WindowResizeRetryPolicy.effectiveRetryCount(configured: 8))
+            .reduce(0) { $0 + WindowResizeRetryPolicy.retryDelayMs(attempt: $1, baseIntervalMs: 50) }
+        #expect(totalMs >= 1000)
+    }
 }
 
 @Suite("WindowClassifier Tests")
@@ -519,7 +550,23 @@ struct FileDialogTests {
             hasSplitGroup: false,
             hasFileBrowserView: false
         )
-        #expect(!FileDialogClassifier.classify(alertSheet).isFileDialog)
+        let alertClass = FileDialogClassifier.classify(alertSheet)
+        #expect(!alertClass.isFileDialog)
+        #expect(!FileDialogClassifier.isTransientlyUnready(alertSheet, classification: alertClass))
+
+        let loadingSheet = FileDialogSnapshot(
+            role: "AXSheet",
+            subrole: nil,
+            identifier: nil,
+            title: nil,
+            isSizeSettable: true,
+            hasSplitGroup: true,
+            hasFileBrowserView: false,
+            hasFileActionButton: false
+        )
+        let loadingClass = FileDialogClassifier.classify(loadingSheet)
+        #expect(!loadingClass.isFileDialog)
+        #expect(FileDialogClassifier.isTransientlyUnready(loadingSheet, classification: loadingClass))
     }
 
     @Test("Invalid fileDialogs size throws validation error")
