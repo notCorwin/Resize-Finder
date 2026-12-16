@@ -68,282 +68,6 @@ final class AXObserverHandle {
     }
 }
 
-enum AXApplyResult {
-    case verified(CGRect)
-    case unverified(actual: CGRect?, axSucceeded: Bool)
-}
-
-enum CandidateOutcome {
-    case ignored(title: String?, reason: String, transient: Bool, rememberIgnored: Bool)
-    case matched(title: String, frame: CGRect?, isSheet: Bool, targetFrame: (ScreenDescriptor, CGRect) -> CGRect)
-}
-
-@MainActor
-final class WindowResizePipeline {
-    private struct VerificationState {
-        let startedAt: CFAbsoluteTime
-        var items: [DispatchWorkItem]
-    }
-
-    let kindLabel: String
-    let dryRun: Bool
-    let logger: Logger
-    private var timingProvider: () -> TimingConfig = { .default }
-    private var isRunning: () -> Bool = { false }
-    private var isEnabled: () -> Bool = { false }
-    private var pruneHandler: () -> Void = {}
-    private var onResize: (ResizeEvent) -> Void = { _ in }
-
-    var handled = Set<UInt64>(), ignored = Set<UInt64>(), inFlight = Set<UInt64>()
-    private var verificationStates: [UInt64: VerificationState] = [:]
-    private var dragMonitor: Any?
-    private var pendingPruneWorkItem: DispatchWorkItem?
-
-    init(kindLabel: String, dryRun: Bool, logger: Logger) {
-        (self.kindLabel, self.dryRun, self.logger) = (kindLabel, dryRun, logger)
-    }
-
-    func configure(
-        timing: @escaping () -> TimingConfig, isRunning: @escaping () -> Bool, isEnabled: @escaping () -> Bool,
-        prune: @escaping () -> Void, onResize: @escaping (ResizeEvent) -> Void
-    ) {
-        (self.timingProvider, self.isRunning, self.isEnabled, self.pruneHandler, self.onResize) =
-            (timing, isRunning, isEnabled, prune, onResize)
-    }
-
-    func reset() {
-        pendingPruneWorkItem?.cancel(); pendingPruneWorkItem = nil
-        verificationStates.values.flatMap(\.items).forEach { $0.cancel() }
-        verificationStates.removeAll()
-        removeDragMonitorIfIdle()
-        handled.removeAll(); ignored.removeAll(); inFlight.removeAll()
-    }
-
-    func prune(keeping liveKeys: Set<UInt64>) {
-        handled.formIntersection(liveKeys)
-        ignored.formIntersection(liveKeys)
-        let staleVerificationKeys = verificationStates.keys.filter { !liveKeys.contains($0) }
-        for key in staleVerificationKeys {
-            cancelVerification(for: key)
-        }
-    }
-
-    func schedulePrune() {
-        pendingPruneWorkItem?.cancel()
-        let item = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.pruneHandler() } }
-        pendingPruneWorkItem = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: item)
-    }
-
-    func handleDestroyed(_ element: AXUIElement) {
-        let key = AXHelper.windowIdentityKey(of: element)
-        handled.remove(key); ignored.remove(key); inFlight.remove(key)
-        cancelVerification(for: key)
-        schedulePrune()
-    }
-
-    func enqueue(_ element: AXUIElement, evaluate: @escaping @MainActor () -> CandidateOutcome) {
-        var key = AXHelper.windowIdentityKey(of: element)
-        if handled.contains(key) || ignored.contains(key) {
-            pruneHandler()
-            key = AXHelper.windowIdentityKey(of: element)
-        }
-        guard !handled.contains(key), !ignored.contains(key), !inFlight.contains(key) else { return }
-        inFlight.insert(key)
-        DispatchQueue.main.asyncAfter(deadline: .now() + Double(timingProvider().settleDelayMs) / 1000.0) { [weak self] in
-            MainActor.assumeIsolated { self?.step(element: element, trackedKeys: [key], attempt: 0, evaluate: evaluate) }
-        }
-    }
-
-    private func finish(_ trackedKeys: Set<UInt64>, identityKey: UInt64, handled markHandled: Bool = false, ignored markIgnored: Bool = false) {
-        for key in trackedKeys { inFlight.remove(key) }
-        inFlight.remove(identityKey)
-        if markHandled { handled.insert(identityKey) }
-        if markIgnored { ignored.insert(identityKey) }
-    }
-
-    private func step(element: AXUIElement, trackedKeys: Set<UInt64>, attempt: Int, evaluate: @escaping @MainActor () -> CandidateOutcome) {
-        guard isRunning() else {
-            for key in trackedKeys { inFlight.remove(key) }
-            return
-        }
-        let identityKey = AXHelper.windowIdentityKey(of: element)
-        var keys = trackedKeys
-        if keys.insert(identityKey).inserted { inFlight.insert(identityKey) }
-
-        if handled.contains(identityKey) || ignored.contains(identityKey) {
-            finish(keys, identityKey: identityKey)
-            return
-        }
-        guard isEnabled() else {
-            finish(keys, identityKey: identityKey, handled: true)
-            return
-        }
-
-        let timing = timingProvider()
-        let effectiveRetries = WindowResizeRetryPolicy.effectiveRetryCount(configured: timing.retryCount)
-        func retryLater() {
-            let delayMs = WindowResizeRetryPolicy.retryDelayMs(attempt: attempt, baseIntervalMs: timing.retryIntervalMs)
-            DispatchQueue.main.asyncAfter(deadline: .now() + Double(delayMs) / 1000.0) { [weak self] in
-                MainActor.assumeIsolated { self?.step(element: element, trackedKeys: keys, attempt: attempt + 1, evaluate: evaluate) }
-            }
-        }
-
-        switch evaluate() {
-        case .ignored(let title, let reason, let transient, let rememberIgnored):
-            if transient && attempt < effectiveRetries {
-                logger.debug("Retrying \(kindLabel)classification (attempt \(attempt + 1)/\(effectiveRetries)): \(reason)")
-                retryLater()
-            } else {
-                finish(keys, identityKey: identityKey, ignored: rememberIgnored && !transient)
-                logger.debug("Ignored \(kindLabel)'\(title ?? "")': \(reason)")
-            }
-
-        case .matched(let title, let currentFrame, let isSheet, let computeTarget):
-            guard let currentFrame, WindowFramePlanner.isReadyFrame(currentFrame) else {
-                if attempt < effectiveRetries {
-                    logger.debug("Retrying \(kindLabel)'\(title)' until window frame is ready (attempt \(attempt + 1)/\(effectiveRetries), frame=\(currentFrame.map(AXHelper.formatRect) ?? "nil")).")
-                    retryLater()
-                } else {
-                    finish(keys, identityKey: identityKey)
-                }
-                return
-            }
-            pruneHandler()
-            guard !handled.contains(identityKey),
-                  let screen = WindowFramePlanner.selectScreen(for: currentFrame, screens: AXHelper.currentScreenDescriptors())
-            else {
-                finish(keys, identityKey: identityKey)
-                return
-            }
-
-            let targetFrame = computeTarget(screen, currentFrame)
-            if dryRun {
-                finish(keys, identityKey: identityKey, handled: true)
-                logger.info("[DRY-RUN] Would resize \(kindLabel)'\(title)' from \(AXHelper.formatRect(currentFrame)) -> \(AXHelper.formatRect(targetFrame))")
-                return
-            }
-
-            let result = isSheet ? AXHelper.applySize(targetFrame.size, to: element) : AXHelper.applyFrame(targetFrame, to: element)
-            switch result {
-            case .verified(let appliedFrame):
-                finish(keys, identityKey: identityKey, handled: true)
-                logger.info("Resized \(kindLabel)'\(title)' from \(AXHelper.formatRect(currentFrame)) -> \(AXHelper.formatRect(appliedFrame))")
-                onResize(ResizeEvent(title: title, fromFrame: currentFrame, toFrame: appliedFrame, timestamp: Date()))
-                scheduleVerification(
-                    for: identityKey, element: element, title: title,
-                    initialFrame: currentFrame, fallbackTarget: targetFrame, isSheet: isSheet, computeTarget: computeTarget
-                )
-
-            case .unverified(let actualFrame, let axSucceeded):
-                if attempt < effectiveRetries {
-                    logger.debug("AX apply mismatch/failed for \(kindLabel)'\(title)' (attempt \(attempt + 1)/\(effectiveRetries), axOK=\(axSucceeded), actual=\(actualFrame.map(AXHelper.formatRect) ?? "nil"), target=\(AXHelper.formatRect(targetFrame))); retrying...")
-                    retryLater()
-                } else {
-                    let changed = actualFrame.map { !AXHelper.framesApproximatelyEqual($0, currentFrame, tolerance: 2) } ?? false
-                    finish(keys, identityKey: identityKey, handled: changed)
-                    if changed, let actualFrame {
-                        logger.warn("Resized \(kindLabel)'\(title)' partially to \(AXHelper.formatRect(actualFrame)) (target \(AXHelper.formatRect(targetFrame))).")
-                        onResize(ResizeEvent(title: title, fromFrame: currentFrame, toFrame: actualFrame, timestamp: Date()))
-                        scheduleVerification(
-                            for: identityKey, element: element, title: title,
-                            initialFrame: currentFrame, fallbackTarget: targetFrame, isSheet: isSheet, computeTarget: computeTarget
-                        )
-                    } else {
-                        logger.warn("Failed to resize \(kindLabel)'\(title)' -> \(AXHelper.formatRect(targetFrame)) (actual=\(actualFrame.map(AXHelper.formatRect) ?? "nil"), axOK=\(axSucceeded)).")
-                    }
-                }
-            }
-        }
-    }
-
-    private func scheduleVerification(
-        for key: UInt64, element: AXUIElement, title: String, initialFrame: CGRect, fallbackTarget: CGRect,
-        isSheet: Bool, computeTarget: @escaping (ScreenDescriptor, CGRect) -> CGRect
-    ) {
-        cancelVerification(for: key)
-        let delays: [TimeInterval] = [0.12, 0.30, 0.60, 1.00]
-        let startedAt = CFAbsoluteTimeGetCurrent()
-        let items = delays.enumerated().map { idx, delay in
-            let item = DispatchWorkItem { [weak self] in
-                MainActor.assumeIsolated {
-                    guard let self else { return }
-                    defer {
-                        if idx == delays.count - 1 {
-                            self.verificationStates.removeValue(forKey: key)
-                            self.removeDragMonitorIfIdle()
-                        }
-                    }
-                    if NSEvent.pressedMouseButtons != 0 {
-                        if delay > 0.15 { self.cancelVerification(for: key) }
-                        return
-                    }
-                    guard self.isRunning(), self.isEnabled(),
-                          let actual = AXHelper.frame(of: element),
-                          WindowFramePlanner.isReadyFrame(actual)
-                    else { return }
-
-                    let expectedTarget: CGRect
-                    if let screen = WindowFramePlanner.selectScreen(for: actual, screens: AXHelper.currentScreenDescriptors()) {
-                        expectedTarget = computeTarget(screen, isSheet ? actual : initialFrame)
-                    } else {
-                        expectedTarget = fallbackTarget
-                    }
-
-                    if isSheet {
-                        if !AXHelper.sizesApproximatelyEqual(actual.size, expectedTarget.size, tolerance: 3) {
-                            self.logger.debug("Re-applying sheet size to \(self.kindLabel)'\(title)' from \(AXHelper.formatRect(actual)) -> \(AXHelper.formatRect(expectedTarget)).")
-                            _ = AXHelper.applySize(expectedTarget.size, to: element)
-                        }
-                    } else if AXHelper.boolAttribute(kAXMinimizedAttribute, of: element) != true,
-                              AXHelper.boolAttribute("AXFullScreen", of: element) != true
-                    {
-                        let posSettable = AXHelper.isAttributeSettable(kAXPositionAttribute, of: element)
-                        let matches = posSettable
-                            ? AXHelper.framesApproximatelyEqual(actual, expectedTarget, tolerance: 3)
-                            : AXHelper.sizesApproximatelyEqual(actual.size, expectedTarget.size, tolerance: 3)
-                        if !matches {
-                            self.logger.debug("Re-applying frame to \(self.kindLabel)'\(title)' after revert from \(AXHelper.formatRect(actual)) -> \(AXHelper.formatRect(expectedTarget)).")
-                            _ = AXHelper.applyFrame(expectedTarget, to: element)
-                        }
-                    }
-                }
-            }
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
-            return item
-        }
-        verificationStates[key] = VerificationState(startedAt: startedAt, items: items)
-        installDragMonitorIfNeeded()
-    }
-
-    private func cancelVerification(for key: UInt64) {
-        verificationStates.removeValue(forKey: key)?.items.forEach { $0.cancel() }
-        removeDragMonitorIfIdle()
-    }
-
-    private func installDragMonitorIfNeeded() {
-        guard dragMonitor == nil, !verificationStates.isEmpty else { return }
-        dragMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDragged) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                let now = CFAbsoluteTimeGetCurrent()
-                let keysToCancel = self.verificationStates.compactMap { key, state in
-                    (now - state.startedAt) >= 0.08 ? key : nil
-                }
-                for key in keysToCancel {
-                    self.cancelVerification(for: key)
-                }
-            }
-        }
-    }
-
-    private func removeDragMonitorIfIdle() {
-        guard verificationStates.isEmpty, let monitor = dragMonitor else { return }
-        NSEvent.removeMonitor(monitor)
-        dragMonitor = nil
-    }
-}
-
 enum AXHelper {
     @MainActor
     static func observeWorkspace(
@@ -394,8 +118,8 @@ enum AXHelper {
         return AXUIElementCopyAttributeValue(element, attr as CFString, &value) == .success ? value : nil
     }
 
-    private static func axValue<T>(_ attr: String, type: AXValueType, initial: T, of element: AXUIElement) -> T? {
-        guard let raw = rawAttribute(attr, of: element), CFGetTypeID(raw) == AXValueGetTypeID() else { return nil }
+    private static func axValue<T>(_ raw: CFTypeRef?, type: AXValueType, initial: T) -> T? {
+        guard let raw, CFGetTypeID(raw) == AXValueGetTypeID() else { return nil }
         let typed = raw as! AXValue
         guard AXValueGetType(typed) == type else { return nil }
         var result = initial
@@ -426,8 +150,18 @@ enum AXHelper {
     }
 
     static func frame(of window: AXUIElement) -> CGRect? {
-        guard let origin = axValue(kAXPositionAttribute, type: .cgPoint, initial: CGPoint.zero, of: window),
-              let size = axValue(kAXSizeAttribute, type: .cgSize, initial: CGSize.zero, of: window) else { return nil }
+        // Read the pair in one request so a layout pass is less likely to
+        // interleave an old position with a new size.
+        var raw: CFArray?
+        let attributes = [kAXPositionAttribute, kAXSizeAttribute] as CFArray
+        if AXUIElementCopyMultipleAttributeValues(window, attributes, [], &raw) == .success,
+           let values = raw as? [AnyObject], values.count == 2,
+           let origin = axValue(values[0], type: .cgPoint, initial: CGPoint.zero),
+           let size = axValue(values[1], type: .cgSize, initial: CGSize.zero) {
+            return CGRect(origin: origin, size: size)
+        }
+        guard let origin = axValue(rawAttribute(kAXPositionAttribute, of: window), type: .cgPoint, initial: CGPoint.zero),
+              let size = axValue(rawAttribute(kAXSizeAttribute, of: window), type: .cgSize, initial: CGSize.zero) else { return nil }
         return CGRect(origin: origin, size: size)
     }
 
@@ -443,61 +177,19 @@ enum AXHelper {
         return nil
     }
 
-    static func applyFrame(_ target: CGRect, to window: AXUIElement) -> AXApplyResult {
-        guard isAttributeSettable(kAXPositionAttribute, of: window) else {
-            return applySize(target.size, to: window)
-        }
-        let initial = frame(of: window)
-        if let initial, framesApproximatelyEqual(initial, target, tolerance: 2) {
-            return .verified(initial)
-        }
-
-        let shrinking = initial.map { target.width < $0.width || target.height < $0.height } ?? false
-        var sizeOK = false
-        var posOK = false
-
-        if shrinking {
-            sizeOK = (setAXValue(kAXSizeAttribute, type: .cgSize, value: target.size, of: window) == .success)
-            posOK = (setAXValue(kAXPositionAttribute, type: .cgPoint, value: target.origin, of: window) == .success)
-            if let mid = frame(of: window), !sizesApproximatelyEqual(mid.size, target.size, tolerance: 2) {
-                sizeOK = (setAXValue(kAXSizeAttribute, type: .cgSize, value: target.size, of: window) == .success) || sizeOK
+    static func apply(_ changes: [WindowFrameChange], to window: AXUIElement) -> Bool {
+        var succeeded = true
+        for change in changes {
+            let result: AXError
+            switch change {
+            case .position(let origin):
+                result = setAXValue(kAXPositionAttribute, type: .cgPoint, value: origin, of: window)
+            case .size(let size):
+                result = setAXValue(kAXSizeAttribute, type: .cgSize, value: size, of: window)
             }
-            posOK = (setAXValue(kAXPositionAttribute, type: .cgPoint, value: target.origin, of: window) == .success) || posOK
-        } else {
-            let p1 = setAXValue(kAXPositionAttribute, type: .cgPoint, value: target.origin, of: window)
-            let s1 = setAXValue(kAXSizeAttribute, type: .cgSize, value: target.size, of: window)
-            let p2 = setAXValue(kAXPositionAttribute, type: .cgPoint, value: target.origin, of: window)
-            sizeOK = (s1 == .success)
-            posOK = (p1 == .success || p2 == .success)
+            if result != .success { succeeded = false }
         }
-
-        var actual = frame(of: window)
-        if let current = actual, !framesApproximatelyEqual(current, target, tolerance: 2) {
-            posOK = (setAXValue(kAXPositionAttribute, type: .cgPoint, value: target.origin, of: window) == .success) || posOK
-            sizeOK = (setAXValue(kAXSizeAttribute, type: .cgSize, value: target.size, of: window) == .success) || sizeOK
-            posOK = (setAXValue(kAXPositionAttribute, type: .cgPoint, value: target.origin, of: window) == .success) || posOK
-            actual = frame(of: window)
-        }
-
-        if let actual, framesApproximatelyEqual(actual, target, tolerance: 3) {
-            return .verified(actual)
-        }
-        return .unverified(actual: actual, axSucceeded: sizeOK && posOK)
-    }
-
-    static func applySize(_ targetSize: CGSize, to element: AXUIElement) -> AXApplyResult {
-        func currentSize() -> CGSize? { axValue(kAXSizeAttribute, type: .cgSize, initial: CGSize.zero, of: element) }
-        if let current = currentSize(), sizesApproximatelyEqual(current, targetSize, tolerance: 2) {
-            return .verified(frame(of: element) ?? CGRect(origin: .zero, size: current))
-        }
-        var ok = (setAXValue(kAXSizeAttribute, type: .cgSize, value: targetSize, of: element) == .success)
-        if let actual = currentSize(), !sizesApproximatelyEqual(actual, targetSize, tolerance: 2) {
-            ok = (setAXValue(kAXSizeAttribute, type: .cgSize, value: targetSize, of: element) == .success) || ok
-        }
-        if let actual = currentSize(), sizesApproximatelyEqual(actual, targetSize, tolerance: 3) {
-            return .verified(frame(of: element) ?? CGRect(origin: .zero, size: actual))
-        }
-        return .unverified(actual: frame(of: element), axSucceeded: ok)
+        return succeeded
     }
 
     private static func commonAttrs(of element: AXUIElement) -> (role: String?, subrole: String?, id: String?, title: String?, min: Bool, full: Bool, settable: Bool, frame: CGRect?) {
@@ -553,14 +245,6 @@ enum AXHelper {
         let screens = NSScreen.screens
         guard let h = (screens.first { $0.frame.origin == .zero } ?? screens.first)?.frame.height else { return [] }
         return screens.map { ScreenDescriptor(frame: CoordinateConverter.appKitToQuartz(rect: $0.frame, primaryScreenHeight: h), visibleFrame: CoordinateConverter.appKitToQuartz(rect: $0.visibleFrame, primaryScreenHeight: h)) }
-    }
-
-    static func framesApproximatelyEqual(_ lhs: CGRect, _ rhs: CGRect, tolerance: CGFloat = 1.0) -> Bool {
-        abs(lhs.origin.x - rhs.origin.x) <= tolerance && abs(lhs.origin.y - rhs.origin.y) <= tolerance && sizesApproximatelyEqual(lhs.size, rhs.size, tolerance: tolerance)
-    }
-
-    static func sizesApproximatelyEqual(_ lhs: CGSize, _ rhs: CGSize, tolerance: CGFloat = 1.0) -> Bool {
-        abs(lhs.width - rhs.width) <= tolerance && abs(lhs.height - rhs.height) <= tolerance
     }
 
     static func formatRect(_ rect: CGRect) -> String {

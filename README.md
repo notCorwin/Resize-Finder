@@ -11,7 +11,7 @@
   - 关闭窗口后自动退出程序坞（Dock），后台持续监听；随时从「应用程序」或 Spotlight 重新打开 `Resize Finder` 即可调出设置界面。
 - **原生开机自启**：使用 macOS 13+ 原生 `SMAppService.mainApp`，直接在「系统设置 → 通用 → 登录项」管理，开机后静默启动不弹窗。
 - **100% 入口覆盖**：无论是 `Cmd+N`、点 Dock、双击桌面目录、挂载 DMG/U 盘，还是其他 App 的「在访达中显示」，新创建的 Finder 浏览器窗口都会在弹出瞬间自动调整。
-- **只管创建瞬间**：窗口创建完成后不再干涉，随时可以自由手动拖拽大小与位置。
+- **只调整新窗口**：等待窗口布局稳定后，只修改有偏差的尺寸或位置。若 Finder 在打开时恢复了旧尺寸，程序会短暂复核并按需纠正。开始手动拖动后立即停止调整。
 - **精准过滤非浏览器窗口**：结合 `AXStandardWindow`、`isSizeSettable`、`AXSplitGroup` 结构特征与标题/标识黑名单，不误伤「显示简介（Get Info）」、「访达设置」、「拷贝进度」、「连接服务器」、全屏窗口等。
 - **多屏自适应与多种布局**：
   - 尺寸模式：固定像素（实时列出已打开的 Finder 窗口一键应用，支持一键重置为 `1280×820`）或屏幕比例。
@@ -28,9 +28,11 @@
 │   ├── ResizeFinderCore/
 │   │   ├── Config.swift                            # JSON 配置模型、默认值、校验与持久化
 │   │   ├── Geometry.swift                          # AppKit↔Quartz 坐标转换、多屏选择与居中/位置计算
+│   │   ├── WindowResize.swift                      # 窗口属性写入顺序与偏差校验
 │   │   └── WindowClassifier.swift                  # Finder 浏览器窗口识别与非主窗过滤
 │   └── resize-finder/
-│       ├── AccessibilityHelper.swift               # AXUIElement 读写与防钳制多屏 Frame 应用
+│       ├── AccessibilityHelper.swift               # AXUIElement 属性读写与窗口快照
+│       ├── WindowResizePipeline.swift              # 新窗口事件去重、布局稳定性检查与尺寸校验
 │       ├── FinderWindowMonitor.swift               # AXObserver + NSWorkspace 监听与自愈
 │       ├── AppState.swift                          # 配置热更新、SMAppService 登录项与状态管理
 │       ├── MainAppView.swift                       # SwiftUI 引导页（Onboarding）与设置界面
@@ -39,8 +41,8 @@
 │       ├── Logger.swift                            # 时间戳日志输出
 │       └── main.swift                              # 应用与 CLI 入口
 ├── Tests/
-│   └── ResizeFinderCoreTests/
-│       └── ResizeFinderCoreTests.swift             # 配置、几何布局与窗口分类单元测试
+│   ├── ResizeFinderCoreTests/                      # 配置、几何布局、窗口分类与调整策略测试
+│   └── ResizeFinderAppTests/                       # 模拟窗口事件与辅助功能读写的流程测试
 ├── config/
 │   └── config.example.json                         # 示例配置文件
 ├── install.sh                                      # 一键安装脚本（默认下载最新版，支持 SOURCE=1 从源码构建）

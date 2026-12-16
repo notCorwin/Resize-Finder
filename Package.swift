@@ -31,5 +31,9 @@ let package = Package(
             dependencies: ["ResizeFinderCore"],
             path: "Tests/ResizeFinderCoreTests"
         ),
+        .testTarget(
+            name: "ResizeFinderAppTests",
+            dependencies: ["resize-finder", "ResizeFinderCore"]
+        ),
     ]
 )

@@ -258,7 +258,7 @@ final class FinderWindowMonitor {
 
     private func liveWindowKeys(from appElement: AXUIElement, pid: pid_t) -> Set<UInt64> {
         var keys = Set(AXHelper.windowIDs(forPID: pid, normalLayerOnly: true).map(AXHelper.windowIdentityKey(forWindowID:)))
-        AXHelper.elementArrayAttribute(kAXWindowsAttribute, of: appElement).forEach { keys.insert(AXHelper.windowIdentityKey(of: $0)) }
+        AXHelper.elementArrayAttribute(kAXWindowsAttribute, of: appElement).forEach { keys.insert(pipeline.identityKey(of: $0)) }
         return keys
     }
 

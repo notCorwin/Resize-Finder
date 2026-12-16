@@ -276,11 +276,11 @@ final class FileDialogMonitor {
             onScreenIDs.forEach { visibleKeys.insert(AXHelper.windowIdentityKey(forWindowID: $0)) }
             for window in AXHelper.elementArrayAttribute(kAXWindowsAttribute, of: handle.appElement) {
                 if isElementVisible(window, onScreenIDs: onScreenIDs) {
-                    visibleKeys.insert(AXHelper.windowIdentityKey(of: window))
+                    visibleKeys.insert(pipeline.identityKey(of: window))
                 }
                 for sheet in AXHelper.elementArrayAttribute("AXSheets", of: window) {
                     if isElementVisible(sheet, onScreenIDs: onScreenIDs) {
-                        visibleKeys.insert(AXHelper.windowIdentityKey(of: sheet))
+                        visibleKeys.insert(pipeline.identityKey(of: sheet))
                     }
                 }
             }
