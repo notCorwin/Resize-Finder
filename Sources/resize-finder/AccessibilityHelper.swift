@@ -67,45 +67,11 @@ final class AXObserverHandle {
 }
 
 enum AXHelper {
-    @MainActor
-    static func observeWorkspace(
-        _ name: Notification.Name, center: NotificationCenter = NSWorkspace.shared.notificationCenter,
-        _ handler: @escaping @MainActor (NSRunningApplication?) -> Void
-    ) -> NSObjectProtocol {
-        center.addObserver(forName: name, object: nil, queue: .main) { note in
-            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-            MainActor.assumeIsolated { handler(app) }
-        }
-    }
-
     static func windowIdentityKey(forWindowID windowID: CGWindowID) -> UInt64 { (1 << 63) | UInt64(windowID) }
 
     static func windowIdentityKey(of element: AXUIElement) -> UInt64 {
         if let id = AXWindow.windowID(of: element) { return windowIdentityKey(forWindowID: id) }
         return UInt64(CFHash(element))
-    }
-
-    static func isWindowOnScreen(_ windowID: CGWindowID) -> Bool {
-        guard let list = CGWindowListCopyWindowInfo([.optionIncludingWindow], windowID) as? [[String: Any]],
-              let info = list.first else { return false }
-        return (info[kCGWindowIsOnscreen as String] as? Bool) ?? ((info[kCGWindowIsOnscreen as String] as? Int) == 1)
-    }
-
-    static func windowIDs(forPID pid: pid_t, onScreenOnly: Bool = false, normalLayerOnly: Bool = false) -> Set<CGWindowID> {
-        let opts: CGWindowListOption = onScreenOnly ? [.optionOnScreenOnly, .excludeDesktopElements] : [.excludeDesktopElements]
-        guard let list = CGWindowListCopyWindowInfo(opts, kCGNullWindowID) as? [[String: Any]] else { return [] }
-        return Set(list.compactMap { info in
-            guard (info[kCGWindowOwnerPID as String] as? pid_t) == pid,
-                  let num = info[kCGWindowNumber as String] as? UInt32, num != 0 else { return nil }
-            if normalLayerOnly, let layer = info[kCGWindowLayer as String] as? Int, layer != 0 { return nil }
-            return CGWindowID(num)
-        })
-    }
-
-    private static func setAXValue<T>(_ attr: String, type: AXValueType, value: T, of element: AXUIElement) -> AXError {
-        var mutable = value
-        guard let axVal = withUnsafePointer(to: &mutable, { AXValueCreate(type, UnsafeRawPointer($0)) }) else { return .failure }
-        return AXUIElementSetAttributeValue(element, attr as CFString, axVal)
     }
 
     static func resolveFocusChangedWindow(element: AXUIElement, notification: String, appElement: AXUIElement, allowSheet: Bool = false) -> AXUIElement? {
@@ -126,9 +92,9 @@ enum AXHelper {
             let result: AXError
             switch change {
             case .position(let origin):
-                result = setAXValue(kAXPositionAttribute, type: .cgPoint, value: origin, of: window)
+                result = AXWindow.setPoint(origin, of: window)
             case .size(let size):
-                result = setAXValue(kAXSizeAttribute, type: .cgSize, value: size, of: window)
+                result = AXWindow.setSize(size, of: window)
             }
             if result != .success { succeeded = false }
         }

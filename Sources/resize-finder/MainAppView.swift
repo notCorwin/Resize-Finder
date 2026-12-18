@@ -151,8 +151,8 @@ private struct SettingsView: View {
 
                 SettingsPanel.section {
                     SettingsPanel.toggle("登录 macOS 时自动在后台启动", isOn: Binding(get: { state.launchAtLoginEnabled }, set: { state.setLaunchAtLogin($0) }))
-                    if let note = state.launchAtLoginStatusNote { cardNoticeRow(note, color: .orange) }
-                    if let err = state.saveError { cardNoticeRow("保存配置失败：\(err)", color: .red) }
+                    if let note = state.launchAtLoginStatusNote { SettingsPanel.noticeRow(note, color: .orange) }
+                    if let err = state.saveError { SettingsPanel.noticeRow("保存配置失败：\(err)", color: .red) }
                 }
             }
             .padding(.horizontal, 20).padding(.bottom, 16)
@@ -213,15 +213,6 @@ private extension View {
         Text(title).font(.headline)
         Text(subtitle).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
-}
-
-@MainActor @ViewBuilder private func cardNoticeRow(_ text: String, color: Color, icon: String? = nil) -> some View {
-    SettingsPanel.divider
-    HStack {
-        if let icon { Image(systemName: icon).foregroundStyle(color) }
-        Text(text).foregroundStyle(color); Spacer()
-    }
-    .font(.callout).padding(.horizontal, 14).padding(.vertical, 8)
 }
 
 @MainActor @ViewBuilder private func permissionButtons(_ primaryTitle: String, state: AppState) -> some View {

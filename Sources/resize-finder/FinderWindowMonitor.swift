@@ -1,4 +1,5 @@
 import AppKit
+import AppLifecycle
 import ApplicationServices
 import CoreGraphics
 import Foundation
@@ -40,8 +41,8 @@ final class FinderWindowMonitor {
     private var permissionTimer: Timer?
     private var attachRetryWorkItem: DispatchWorkItem?
     private var activationScanWorkItem: DispatchWorkItem?
-    private var backgroundActivity: NSObjectProtocol?
-    private var workspaceObservers: [NSObjectProtocol] = []
+    private let backgroundActivity = BackgroundActivityToken()
+    private let notifications = NotificationObserverBag()
     private var didLogMissingPermission = false, hasPromptedForPermission = false, isStopped = false
 
     init(config: AppConfig, dryRun: Bool, promptIfUntrusted: Bool = true, logger: Logger) {
@@ -70,7 +71,7 @@ final class FinderWindowMonitor {
 
     func start() {
         guard !isStopped else { return }
-        backgroundActivity = backgroundActivity ?? ProcessInfo.processInfo.beginActivity(
+        backgroundActivity.begin(
             options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
             reason: "Monitor Finder windows for automatic resizing"
         )
@@ -86,12 +87,8 @@ final class FinderWindowMonitor {
         permissionTimer?.invalidate(); permissionTimer = nil
         fileDialogMonitor.stop()
         detachObserver()
-        if let activity = backgroundActivity { ProcessInfo.processInfo.endActivity(activity); backgroundActivity = nil }
-        for token in workspaceObservers {
-            NSWorkspace.shared.notificationCenter.removeObserver(token)
-            NotificationCenter.default.removeObserver(token)
-        }
-        workspaceObservers.removeAll()
+        backgroundActivity.end()
+        notifications.invalidate()
         logger.info("Stopped Finder window monitor.")
     }
 
@@ -123,37 +120,34 @@ final class FinderWindowMonitor {
     }
 
     private func registerWorkspaceObservers() {
-        workspaceObservers = [
-            AXHelper.observeWorkspace(NSWorkspace.didLaunchApplicationNotification) { [weak self] app in
-                guard let self, app?.bundleIdentifier == finderBundleIdentifier, let pid = app?.processIdentifier else { return }
-                self.logger.info("Detected Finder launch (pid=\(pid)). Scheduling AX observer attach...")
-                self.detachObserver(); self.scheduleAttach(pid: pid, delay: 0.4, attempt: 0)
-            },
-            AXHelper.observeWorkspace(NSWorkspace.didTerminateApplicationNotification) { [weak self] app in
-                guard let self, app?.bundleIdentifier == finderBundleIdentifier, self.observerHandle?.pid == app?.processIdentifier else { return }
-                self.logger.info("Detected Finder termination (pid=\(app!.processIdentifier)). Detaching AX observer.")
-                self.detachObserver()
-            },
-            AXHelper.observeWorkspace(NSWorkspace.didActivateApplicationNotification) { [weak self] app in
-                guard let self, !self.isStopped, app?.bundleIdentifier == finderBundleIdentifier, let pid = app?.processIdentifier else { return }
-                guard AXWindow.isTrusted(prompt: false) else { self.ensureTrustedAndAttach(); return }
-                if self.observerHandle?.pid != pid {
-                    self.attach(to: pid, attempt: 0)
-                } else {
-                    self.scanUnhandledWindows()
-                    self.scheduleActivationScan()
-                }
-            },
-            AXHelper.observeWorkspace(NSWorkspace.didWakeNotification) { [weak self] _ in
-                self?.reattachAfterSystemTransition()
-            },
-            AXHelper.observeWorkspace(NSWorkspace.screensDidWakeNotification) { [weak self] _ in
-                self?.reattachAfterSystemTransition()
-            },
-            AXHelper.observeWorkspace(NSWorkspace.sessionDidBecomeActiveNotification) { [weak self] _ in
-                self?.reattachAfterSystemTransition()
-            },
-        ]
+        notifications.invalidate()
+        notifications.observeWorkspace(NSWorkspace.didLaunchApplicationNotification) { [weak self] app in
+            guard let self, app?.bundleIdentifier == finderBundleIdentifier, let pid = app?.processIdentifier else { return }
+            self.logger.info("Detected Finder launch (pid=\(pid)). Scheduling AX observer attach...")
+            self.detachObserver(); self.scheduleAttach(pid: pid, delay: 0.4, attempt: 0)
+        }
+        notifications.observeWorkspace(NSWorkspace.didTerminateApplicationNotification) { [weak self] app in
+            guard let self, app?.bundleIdentifier == finderBundleIdentifier, self.observerHandle?.pid == app?.processIdentifier else { return }
+            self.logger.info("Detected Finder termination (pid=\(app!.processIdentifier)). Detaching AX observer.")
+            self.detachObserver()
+        }
+        notifications.observeWorkspace(NSWorkspace.didActivateApplicationNotification) { [weak self] app in
+            guard let self, !self.isStopped, app?.bundleIdentifier == finderBundleIdentifier, let pid = app?.processIdentifier else { return }
+            guard AXWindow.isTrusted(prompt: false) else { self.ensureTrustedAndAttach(); return }
+            if self.observerHandle?.pid != pid {
+                self.attach(to: pid, attempt: 0)
+            } else {
+                self.scanUnhandledWindows()
+                self.scheduleActivationScan()
+            }
+        }
+        notifications.observeWorkspace([
+            NSWorkspace.didWakeNotification,
+            NSWorkspace.screensDidWakeNotification,
+            NSWorkspace.sessionDidBecomeActiveNotification,
+        ]) { [weak self] _ in
+            self?.reattachAfterSystemTransition()
+        }
     }
 
     private func ensureTrustedAndAttach() {
@@ -254,7 +248,7 @@ final class FinderWindowMonitor {
     }
 
     private func liveWindowKeys(from appElement: AXUIElement, pid: pid_t) -> Set<UInt64> {
-        var keys = Set(AXHelper.windowIDs(forPID: pid, normalLayerOnly: true).map(AXHelper.windowIdentityKey(forWindowID:)))
+        var keys = Set(AXWindow.windowIDs(forPID: pid, normalLayerOnly: true).map(AXHelper.windowIdentityKey(forWindowID:)))
         AXWindow.elementArrayAttribute(kAXWindowsAttribute, of: appElement).forEach { keys.insert(pipeline.identityKey(of: $0)) }
         return keys
     }

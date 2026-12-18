@@ -24,7 +24,7 @@
 ```text
 .
 ├── Package.swift                                   # SwiftPM 工程定义（macOS 13+）
-├── Vendor/MacSupport/                              # 随仓库提供的登录项、设置界面与辅助功能模块
+├── Vendor/MacSupport/                              # 随仓库提供的生命周期、登录项、设置界面与辅助功能模块
 ├── Sources/
 │   ├── ResizeFinderCore/
 │   │   ├── Config.swift                            # JSON 配置模型、默认值、校验与持久化
@@ -49,6 +49,7 @@
 ├── install.sh                                      # 一键安装脚本（默认下载最新版，支持 SOURCE=1 从源码构建）
 └── scripts/
     ├── swift-app.sh                                # 组装应用包、合并架构并生成 AppIcon.icns
+    ├── macos-sign.sh                               # 解析本地签名证书并签名应用包
     ├── generate-icon.swift                         # 将 SVG 渲染为各尺寸的 PNG 图标
     ├── build-app.sh                                # 在 dist/ 下编译打包 Resize Finder.app
     └── uninstall.sh                                # 卸载应用与清理残留

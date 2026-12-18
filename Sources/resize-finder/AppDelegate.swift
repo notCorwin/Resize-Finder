@@ -1,4 +1,5 @@
 import AppKit
+import AppLifecycle
 import Foundation
 import LoginItems
 import SettingsUI
@@ -36,7 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let loginItem = LoginLaunchReason(event: NSAppleEventManager.shared().currentAppleEvent) == .loginItem
         if startInBackground || (state.hasCompletedOnboarding && state.isAccessibilityTrusted && loginItem) {
             logger.info("Running silently in background (loginItem=\(loginItem), startInBackground=\(startInBackground)).")
-            NSApp.setActivationPolicy(.accessory)
+            WindowPresentation.setActivationPolicy(.accessory)
         } else {
             showMainWindow()
         }
@@ -78,13 +79,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func showMainWindow() {
         state.refreshLaunchAtLoginStatus()
         state.setMainWindowVisible(true)
-        if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
+        WindowPresentation.setActivationPolicy(.regular)
 
         let win = ensureMainWindow()
         if let contentHeight { resizeWindowToContentHeight(contentHeight, animated: false) }
-        if !hasPositionedWindow { centerWindow(win); hasPositionedWindow = true }
-        win.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        if !hasPositionedWindow { WindowPresentation.center(win); hasPositionedWindow = true }
+        WindowPresentation.activateAndShow(win, switchToRegular: false)
     }
 
     @objc func hideToBackground() {
@@ -107,7 +107,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func enterBackgroundMode() {
         state.setMainWindowVisible(false)
         hasPositionedWindow = false
-        NSApp.setActivationPolicy(.accessory)
+        WindowPresentation.setActivationPolicy(.accessory)
     }
 
     private func ensureMainWindow() -> NSWindow {
@@ -124,20 +124,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
             backing: .buffered, defer: false
         )
-        win.title = "Resize Finder"
-        win.titlebarSeparatorStyle = .none
-        win.titlebarAppearsTransparent = true
+        WindowPresentation.configureUtilityWindow(
+            win,
+            title: "Resize Finder",
+            collectionBehavior: [.managed, .moveToActiveSpace]
+        )
         win.backgroundColor = .windowBackgroundColor
         let titlebarHeight = win.frame.height - win.contentLayoutRect.height
         win.contentViewController = hosting
-        win.isMovableByWindowBackground = true
-        win.isReleasedWhenClosed = false
-        win.collectionBehavior = [.managed, .moveToActiveSpace]
         win.delegate = self
         let finalHeight = contentHeight.map { max(200, ceil($0)) } ?? initialHeight
         win.setContentSize(NSSize(width: SettingsPanel.width, height: finalHeight + titlebarHeight))
         window = win
-        centerWindow(win)
+        WindowPresentation.center(win)
         hasPositionedWindow = true
         return win
     }
@@ -158,38 +157,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         win.setFrame(newFrame, display: true, animate: animated && win.isVisible)
     }
 
-    private func centerWindow(_ win: NSWindow) {
-        let mouse = NSEvent.mouseLocation
-        let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? win.screen ?? NSScreen.main ?? NSScreen.screens.first
-        guard let visible = screen?.visibleFrame else { win.center(); return }
-        win.setFrameOrigin(NSPoint(
-            x: (visible.minX + (visible.width - win.frame.width) / 2).rounded(),
-            y: (visible.minY + (visible.height - win.frame.height) / 2).rounded()
-        ))
-    }
-
     private func setupMainMenu() {
-        let mainMenu = NSMenu()
-        func addSubmenu(_ title: String, entries: [(String, Selector, String)?]) -> NSMenu {
-            let item = NSMenuItem(), menu = NSMenu(title: title)
-            for entry in entries {
-                if let (name, action, key) = entry { menu.addItem(withTitle: name, action: action, keyEquivalent: key) }
-                else { menu.addItem(.separator()) }
-            }
-            item.submenu = menu
-            mainMenu.addItem(item)
-            return menu
-        }
-        _ = addSubmenu("Resize Finder", entries: [("隐藏到后台运行", #selector(hideToBackground), "h"), nil, ("退出 Resize Finder", #selector(quitApp), "q")])
-        _ = addSubmenu("编辑", entries: [
-            ("撤销", Selector(("undo:")), "z"), ("重做", Selector(("redo:")), "Z"), nil,
-            ("剪切", #selector(NSText.cut(_:)), "x"), ("拷贝", #selector(NSText.copy(_:)), "c"),
-            ("粘贴", #selector(NSText.paste(_:)), "v"), ("全选", #selector(NSText.selectAll(_:)), "a"),
-        ])
-        NSApp.windowsMenu = addSubmenu("窗口", entries: [
-            ("关闭窗口（继续后台运行）", #selector(NSWindow.performClose(_:)), "w"),
-            ("最小化", #selector(NSWindow.performMiniaturize(_:)), "m"),
-        ])
-        NSApp.mainMenu = mainMenu
+        NSApp.mainMenu = AppMenu.make(
+            appTitle: "Resize Finder",
+            appEntries: [
+                .item(title: "隐藏到后台运行", action: #selector(hideToBackground), keyEquivalent: "h"),
+                .separator,
+                .item(title: "退出 Resize Finder", action: #selector(quitApp), keyEquivalent: "q"),
+            ],
+            editTitle: "编辑",
+            editEntries: AppMenu.standardEditEntries(
+                undo: "撤销", redo: "重做", cut: "剪切", copy: "拷贝", paste: "粘贴", selectAll: "全选"
+            ),
+            windowTitle: "窗口",
+            windowEntries: AppMenu.standardWindowEntries(close: "关闭窗口（继续后台运行）", minimize: "最小化"),
+            assignWindowsMenu: true
+        )
     }
 }

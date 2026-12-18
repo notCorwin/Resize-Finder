@@ -14,6 +14,7 @@ if [[ -f "$ROOT_DIR/../mono" && -f "$ROOT_DIR/../Shared/Build/swift-app.sh" ]]; 
     TOOLS_DIR="$ROOT_DIR/../Shared/Build"
 fi
 source "$TOOLS_DIR/swift-app.sh"
+source "$TOOLS_DIR/macos-sign.sh"
 
 echo "Building $APP_DIR..."
 build_swift_app "$ROOT_DIR" "$BIN_NAME" "$APP_DIR" "$BIN_NAME"
@@ -58,42 +59,18 @@ cat > "$APP_DIR/Contents/Info.plist" <<EOF
 </plist>
 EOF
 
-resolve_signing_identity() {
-    if [ -n "${CODESIGN_IDENTITY:-}" ]; then
-        printf '%s\n' "$CODESIGN_IDENTITY"
-        return 0
-    fi
-
-    if ! command -v security >/dev/null 2>&1; then
-        printf '%s\n' "-"
-        return 0
-    fi
-
-    IDENTITIES="$(security find-identity -v -p codesigning 2>/dev/null || true)"
-    for pattern in "Developer ID Application:" "Apple Development:" "Resize Finder Local Signing" "ResizeFinder Local Signing"; do
-        MATCH="$(printf '%s\n' "$IDENTITIES" | grep -F "$pattern" | head -n 1 || true)"
-        if [ -n "$MATCH" ]; then
-            # Extract the 40-char SHA-1 fingerprint to avoid ambiguous CN matches
-            HASH="$(printf '%s\n' "$MATCH" | awk '{print $2}')"
-            if [ -n "$HASH" ]; then
-                printf '%s\n' "$HASH"
-                return 0
-            fi
-        fi
-    done
-
-    printf '%s\n' "-"
-}
-
 if command -v codesign >/dev/null 2>&1; then
-    SIGN_IDENTITY="$(resolve_signing_identity)"
-    if [ "$SIGN_IDENTITY" = "-" ]; then
+    SIGN_IDENTITY="$(resolve_codesign_identity \
+        "Developer ID Application:" \
+        "Apple Development:" \
+        "Resize Finder Local Signing" \
+        "ResizeFinder Local Signing")"
+    if [[ "$SIGN_IDENTITY" == "-" ]]; then
         echo "Signing $APP_DIR with ad-hoc identity '-' (no stable codesigning certificate found in Keychain)."
     else
-        SIGN_LABEL="$(security find-identity -v -p codesigning 2>/dev/null | grep -F "$SIGN_IDENTITY" | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/' || true)"
-        echo "Signing $APP_DIR with stable certificate '${SIGN_LABEL:-$SIGN_IDENTITY}'..."
+        echo "Signing $APP_DIR with stable certificate '$(describe_codesign_identity "$SIGN_IDENTITY")'..."
     fi
-    codesign --force --deep --sign "$SIGN_IDENTITY" --identifier "$BUNDLE_ID" "$APP_DIR"
+    sign_app_bundle "$APP_DIR" "$SIGN_IDENTITY" --deep --identifier "$BUNDLE_ID"
 fi
 
 echo "Done: $APP_DIR"

@@ -33,6 +33,7 @@ let package = Package(
             name: "resize-finder",
             dependencies: [
                 "ResizeFinderCore",
+                .product(name: "AppLifecycle", package: "MacSupport"),
                 .product(name: "LoginItems", package: "MacSupport"),
                 .product(name: "SettingsUI", package: "MacSupport"),
                 .product(name: "WindowAccess", package: "MacSupport"),

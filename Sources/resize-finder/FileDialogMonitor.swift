@@ -1,4 +1,5 @@
 import AppKit
+import AppLifecycle
 import ApplicationServices
 import CoreGraphics
 import Foundation
@@ -23,7 +24,7 @@ final class FileDialogMonitor {
     private var panelAttachRetryItems: [pid_t: DispatchWorkItem] = [:]
     private var pendingPanelDiscoveryWorkItem: DispatchWorkItem?
     private let pipeline: WindowResizePipeline
-    private var workspaceObservers: [NSObjectProtocol] = []
+    private let notifications = NotificationObserverBag()
     private var isStarted = false, isStopped = false
 
     init(config: AppConfig, dryRun: Bool, logger: Logger) {
@@ -59,8 +60,7 @@ final class FileDialogMonitor {
         guard !isStopped else { return }
         isStopped = true
         detachAllObservers()
-        workspaceObservers.forEach { NSWorkspace.shared.notificationCenter.removeObserver($0) }
-        workspaceObservers.removeAll()
+        notifications.invalidate()
     }
 
     func refreshObserversIfTrusted() {
@@ -72,45 +72,42 @@ final class FileDialogMonitor {
     }
 
     private func registerWorkspaceObservers() {
-        workspaceObservers = [
-            AXHelper.observeWorkspace(NSWorkspace.didActivateApplicationNotification) { [weak self] app in
-                guard let self, let app, self.isStarted, !self.isStopped, self.isEffectivelyEnabled, AXWindow.isTrusted(prompt: false) else { return }
-                self.pruneClosedPanels()
-                self.pipeline.schedulePrune()
-                self.attachToAllRunningPanelServices(scanNew: true)
-                if app.bundleIdentifier == panelServiceBundleID {
-                    if let handle = self.panelServiceHandles[app.processIdentifier] {
-                        self.scanPanelServiceWindows(handle)
-                    } else {
-                        self.attachPanelService(pid: app.processIdentifier, attempt: 0, scanOnAttach: true)
-                    }
-                    return
+        notifications.invalidate()
+        notifications.observeWorkspace(NSWorkspace.didActivateApplicationNotification) { [weak self] app in
+            guard let self, let app, self.isStarted, !self.isStopped, self.isEffectivelyEnabled, AXWindow.isTrusted(prompt: false) else { return }
+            self.pruneClosedPanels()
+            self.pipeline.schedulePrune()
+            self.attachToAllRunningPanelServices(scanNew: true)
+            if app.bundleIdentifier == panelServiceBundleID {
+                if let handle = self.panelServiceHandles[app.processIdentifier] {
+                    self.scanPanelServiceWindows(handle)
+                } else {
+                    self.attachPanelService(pid: app.processIdentifier, attempt: 0, scanOnAttach: true)
                 }
-                self.syncActiveApp(pid: app.processIdentifier, bundleIdentifier: app.bundleIdentifier, scanNow: true)
-            },
-            AXHelper.observeWorkspace(NSWorkspace.didLaunchApplicationNotification) { [weak self] app in
-                guard let self, app?.bundleIdentifier == panelServiceBundleID, let pid = app?.processIdentifier,
-                      self.isStarted, !self.isStopped, self.isEffectivelyEnabled, AXWindow.isTrusted(prompt: false)
-                else { return }
-                self.attachPanelService(pid: pid, attempt: 0, scanOnAttach: true)
-            },
-            AXHelper.observeWorkspace(NSWorkspace.didTerminateApplicationNotification) { [weak self] app in
-                guard let self, let pid = app?.processIdentifier else { return }
-                if self.activeAppHandle?.pid == pid { self.activeAppHandle?.invalidate(); self.activeAppHandle = nil }
-                self.panelAttachRetryItems.removeValue(forKey: pid)?.cancel()
-                self.panelServiceHandles.removeValue(forKey: pid)?.invalidate()
-                self.pipeline.schedulePrune()
-            },
-            AXHelper.observeWorkspace(NSWorkspace.didWakeNotification) { [weak self] _ in
-                self?.refreshAfterSystemTransition()
-            },
-            AXHelper.observeWorkspace(NSWorkspace.screensDidWakeNotification) { [weak self] _ in
-                self?.refreshAfterSystemTransition()
-            },
-            AXHelper.observeWorkspace(NSWorkspace.sessionDidBecomeActiveNotification) { [weak self] _ in
-                self?.refreshAfterSystemTransition()
-            },
-        ]
+                return
+            }
+            self.syncActiveApp(pid: app.processIdentifier, bundleIdentifier: app.bundleIdentifier, scanNow: true)
+        }
+        notifications.observeWorkspace(NSWorkspace.didLaunchApplicationNotification) { [weak self] app in
+            guard let self, app?.bundleIdentifier == panelServiceBundleID, let pid = app?.processIdentifier,
+                  self.isStarted, !self.isStopped, self.isEffectivelyEnabled, AXWindow.isTrusted(prompt: false)
+            else { return }
+            self.attachPanelService(pid: pid, attempt: 0, scanOnAttach: true)
+        }
+        notifications.observeWorkspace(NSWorkspace.didTerminateApplicationNotification) { [weak self] app in
+            guard let self, let pid = app?.processIdentifier else { return }
+            if self.activeAppHandle?.pid == pid { self.activeAppHandle?.invalidate(); self.activeAppHandle = nil }
+            self.panelAttachRetryItems.removeValue(forKey: pid)?.cancel()
+            self.panelServiceHandles.removeValue(forKey: pid)?.invalidate()
+            self.pipeline.schedulePrune()
+        }
+        notifications.observeWorkspace([
+            NSWorkspace.didWakeNotification,
+            NSWorkspace.screensDidWakeNotification,
+            NSWorkspace.sessionDidBecomeActiveNotification,
+        ]) { [weak self] _ in
+            self?.refreshAfterSystemTransition()
+        }
     }
 
     private func refreshAfterSystemTransition() {
@@ -195,7 +192,7 @@ final class FileDialogMonitor {
     }
 
     private func scanPanelServiceWindows(_ handle: AXObserverHandle) {
-        let onScreen = AXHelper.windowIDs(forPID: handle.pid, onScreenOnly: true, normalLayerOnly: true)
+        let onScreen = AXWindow.windowIDs(forPID: handle.pid, onScreenOnly: true, normalLayerOnly: true)
         guard !onScreen.isEmpty else { return }
         for window in AXWindow.elementArrayAttribute(kAXWindowsAttribute, of: handle.appElement) {
             if let wid = AXWindow.windowID(of: window), !onScreen.contains(wid) { continue }
@@ -250,7 +247,7 @@ final class FileDialogMonitor {
     private func enqueue(_ element: AXUIElement, isFromPanelService: Bool) {
         pipeline.enqueue(element) { [weak self] in
             guard let self else { return .ignored(title: nil, reason: "stopped", transient: false, rememberIgnored: false) }
-            if let wid = AXWindow.windowID(of: element), !AXHelper.isWindowOnScreen(wid) {
+            if let wid = AXWindow.windowID(of: element), !AXWindow.isWindowOnScreen(wid) {
                 return .ignored(title: nil, reason: "panel window \(wid) is not on-screen yet", transient: true, rememberIgnored: false)
             }
             let snap = AXHelper.fileDialogSnapshot(of: element, isFromPanelService: isFromPanelService)
@@ -273,7 +270,7 @@ final class FileDialogMonitor {
         var visibleKeys = Set<UInt64>()
         let handles = Array(panelServiceHandles.values) + (activeAppHandle.map { [$0] } ?? [])
         for handle in handles {
-            let onScreenIDs = AXHelper.windowIDs(forPID: handle.pid, onScreenOnly: true, normalLayerOnly: true)
+            let onScreenIDs = AXWindow.windowIDs(forPID: handle.pid, onScreenOnly: true, normalLayerOnly: true)
             onScreenIDs.forEach { visibleKeys.insert(AXHelper.windowIdentityKey(forWindowID: $0)) }
             for window in AXWindow.elementArrayAttribute(kAXWindowsAttribute, of: handle.appElement) {
                 if isElementVisible(window, onScreenIDs: onScreenIDs) {
@@ -291,7 +288,7 @@ final class FileDialogMonitor {
 
     private func isElementVisible(_ element: AXUIElement, onScreenIDs: Set<CGWindowID>) -> Bool {
         if let wid = AXWindow.windowID(of: element) {
-            return onScreenIDs.contains(wid) || AXHelper.isWindowOnScreen(wid)
+            return onScreenIDs.contains(wid) || AXWindow.isWindowOnScreen(wid)
         }
         guard let frame = AXWindow.frame(of: element) else { return false }
         return WindowFramePlanner.isReadyFrame(frame)
