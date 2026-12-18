@@ -24,6 +24,7 @@
 ```text
 .
 ├── Package.swift                                   # SwiftPM 工程定义（macOS 13+）
+├── Vendor/MacSupport/                              # 随仓库提供的登录项、设置界面与辅助功能模块
 ├── Sources/
 │   ├── ResizeFinderCore/
 │   │   ├── Config.swift                            # JSON 配置模型、默认值、校验与持久化
@@ -47,7 +48,8 @@
 │   └── config.example.json                         # 示例配置文件
 ├── install.sh                                      # 一键安装脚本（默认下载最新版，支持 SOURCE=1 从源码构建）
 └── scripts/
-    ├── generate-icon.swift                         # 生成 macOS AppIcon.icns
+    ├── swift-app.sh                                # 组装应用包、合并架构并生成 AppIcon.icns
+    ├── generate-icon.swift                         # 将 SVG 渲染为各尺寸的 PNG 图标
     ├── build-app.sh                                # 在 dist/ 下编译打包 Resize Finder.app
     └── uninstall.sh                                # 卸载应用与清理残留
 ```
@@ -59,7 +61,7 @@
 swift test
 
 # 仅在当前仓库 dist/ 目录编译打包 Resize Finder.app（不安装到本机）
-sh scripts/build-app.sh
+bash scripts/build-app.sh
 ```
 
 > **签名与辅助功能权限保留**：`build-app.sh` 会自动优先使用钥匙串中已有的 `Developer ID Application` / `Apple Development` / `Resize Finder Local Signing` 证书签名（也支持通过 `CODESIGN_IDENTITY="..."` 指定）。使用稳定证书签名后，重复编译覆盖安装时 macOS 会自动保留已授予的辅助功能权限，无需删除重加。若无证书回退为 ad-hoc 签名，`install.sh` 也会自动清理旧的失效 TCC 条目。

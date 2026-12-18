@@ -9,57 +9,18 @@ DIST_DIR="$ROOT_DIR/dist"
 APP_DIR="$DIST_DIR/$APP_NAME"
 BIN_NAME="resize-finder"
 
-echo "Building release binary..."
-mkdir -p "$DIST_DIR"
-if [ -n "${BUILD_ARCHS:-}" ]; then
-    BUILT_BINS=()
-    for arch in $BUILD_ARCHS; do
-        echo "  Building arch: $arch..."
-        swift build --package-path "$ROOT_DIR" -c release --arch "$arch"
-        ARCH_BIN_DIR="$(swift build --package-path "$ROOT_DIR" -c release --arch "$arch" --show-bin-path)"
-        ARCH_BIN="$ARCH_BIN_DIR/$BIN_NAME"
-        if [ ! -x "$ARCH_BIN" ]; then
-            echo "Error: expected binary at $ARCH_BIN" >&2
-            exit 1
-        fi
-        BUILT_BINS+=("$ARCH_BIN")
-    done
-
-    if [ "${#BUILT_BINS[@]}" -eq 1 ]; then
-        BUILT_BIN="${BUILT_BINS[0]}"
-    else
-        BUILT_BIN="$DIST_DIR/${BIN_NAME}-universal"
-        echo "Combining architectures into universal binary..."
-        lipo -create "${BUILT_BINS[@]}" -output "$BUILT_BIN"
-    fi
-else
-    swift build --package-path "$ROOT_DIR" -c release
-    BIN_DIR="$(swift build --package-path "$ROOT_DIR" -c release --show-bin-path)"
-    BUILT_BIN="$BIN_DIR/$BIN_NAME"
+TOOLS_DIR="$ROOT_DIR/scripts"
+if [[ -f "$ROOT_DIR/../mono" && -f "$ROOT_DIR/../Shared/Build/swift-app.sh" ]]; then
+    TOOLS_DIR="$ROOT_DIR/../Shared/Build"
 fi
+source "$TOOLS_DIR/swift-app.sh"
 
-if [ ! -x "$BUILT_BIN" ]; then
-    echo "Error: expected binary at $BUILT_BIN" >&2
-    exit 1
-fi
+echo "Building $APP_DIR..."
+build_swift_app "$ROOT_DIR" "$BIN_NAME" "$APP_DIR" "$BIN_NAME"
 
-echo "Packaging $APP_DIR..."
-rm -rf "$APP_DIR"
-mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
-
-cp "$BUILT_BIN" "$APP_DIR/Contents/MacOS/$BIN_NAME"
-chmod +x "$APP_DIR/Contents/MacOS/$BIN_NAME"
-if [ "$BUILT_BIN" = "$DIST_DIR/${BIN_NAME}-universal" ]; then
-    rm -f "$BUILT_BIN"
-fi
-
-if command -v iconutil >/dev/null 2>&1 && [ -f "$ROOT_DIR/scripts/generate-icon.swift" ]; then
-    ICONSET_DIR="$DIST_DIR/AppIcon.iconset"
-    rm -rf "$ICONSET_DIR"
+if command -v iconutil >/dev/null 2>&1; then
     echo "Generating AppIcon.icns..."
-    swift "$ROOT_DIR/scripts/generate-icon.swift" "$ICONSET_DIR"
-    iconutil -c icns "$ICONSET_DIR" -o "$APP_DIR/Contents/Resources/AppIcon.icns"
-    rm -rf "$ICONSET_DIR"
+    build_svg_icon "$ROOT_DIR/assets/icon.svg" "$APP_DIR/Contents/Resources/AppIcon.icns"
 fi
 
 cat > "$APP_DIR/Contents/Info.plist" <<EOF
