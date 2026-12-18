@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import ResizeFinderCore
+import WindowAccess
 
 private func resolveConfig(explicitPath: String?) throws -> (config: AppConfig, url: URL, source: String) {
     if let explicitPath {
@@ -31,7 +32,7 @@ private func runMain() -> Int32 {
         do { print("Configuration valid (\((try resolveConfig(explicitPath: configPath)).source))."); return 0 }
         catch { fputs("Configuration invalid: \(error.localizedDescription)\n", stderr); return 1 }
     case .checkPermission(let prompt):
-        let trusted = AXHelper.isTrusted(prompt: prompt)
+        let trusted = AXWindow.isTrusted(prompt: prompt)
         print("Accessibility permission: \(trusted ? "GRANTED" : "NOT GRANTED")")
         return trusted ? 0 : 2
 

@@ -1,8 +1,10 @@
 import AppKit
 import Combine
 import Foundation
+import LoginItems
 import ResizeFinderCore
 import ServiceManagement
+import WindowAccess
 
 struct CaptureFeedback: Equatable, Sendable {
     let id = UUID()
@@ -74,7 +76,7 @@ final class AppState: ObservableObject {
         self.configURL = configURL
         self.monitor = monitor
         self.logger = logger
-        self.isAccessibilityTrusted = AXHelper.isTrusted(prompt: false)
+        self.isAccessibilityTrusted = AXWindow.isTrusted(prompt: false)
         self.hasCompletedOnboarding = UserDefaults.standard.bool(forKey: Self.onboardingKey)
 
         refreshLaunchAtLoginStatus()
@@ -89,15 +91,13 @@ final class AppState: ObservableObject {
 
     func refreshLaunchAtLoginStatus() {
         let status = SMAppService.mainApp.status
-        launchAtLoginEnabled = (status == .enabled || status == .requiresApproval)
+        launchAtLoginEnabled = status.isLoginItemRequested
         launchAtLoginStatusNote = (status == .requiresApproval) ? "需要在「系统设置 → 通用 → 登录项」中允许 Resize Finder。" : nil
     }
 
     func setLaunchAtLogin(_ enabled: Bool) {
-        let status = SMAppService.mainApp.status
         do {
-            if enabled && status != .enabled { try SMAppService.mainApp.register() }
-            else if !enabled && (status == .enabled || status == .requiresApproval) { try SMAppService.mainApp.unregister() }
+            try SMAppService.mainApp.setLoginItemEnabled(enabled, retryPending: true)
         } catch {
             logger.warn("Failed to update launch-at-login setting: \(error.localizedDescription)")
             launchAtLoginStatusNote = "请先将 Resize Finder.app 放入「应用程序」后再开启开机自启（\(error.localizedDescription)）。"
@@ -107,7 +107,7 @@ final class AppState: ObservableObject {
     }
 
     func requestAccessibilityPermission() { monitor.requestAccessibilityPermission(openSettings: false) }
-    func openAccessibilitySettings() { FinderWindowMonitor.openAccessibilitySettings() }
+    func openAccessibilitySettings() { AXWindow.openAccessibilitySettings() }
 
     func isDefaultFinderSize(in mode: SizingMode) -> Bool {
         let sizing = config.sizing

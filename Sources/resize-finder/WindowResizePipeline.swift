@@ -1,16 +1,17 @@
 import AppKit
 import ApplicationServices
 import ResizeFinderCore
+import WindowAccess
 
 /// The window server and input APIs used while a window is opening.
 @MainActor
 struct WindowResizeAccess {
-    var windowID: (AXUIElement) -> CGWindowID? = AXHelper.windowID
-    var frame: (AXUIElement) -> CGRect? = AXHelper.frame
+    var windowID: (AXUIElement) -> CGWindowID? = AXWindow.windowID
+    var frame: (AXUIElement) -> CGRect? = AXWindow.frame
     var screens: () -> [ScreenDescriptor] = { AXHelper.currentScreenDescriptors() }
-    var canMove: (AXUIElement) -> Bool = { AXHelper.isAttributeSettable(kAXPositionAttribute, of: $0) }
+    var canMove: (AXUIElement) -> Bool = { AXWindow.isAttributeSettable(kAXPositionAttribute, of: $0) }
     var isMinimizedOrFullScreen: (AXUIElement) -> Bool = {
-        AXHelper.boolAttribute(kAXMinimizedAttribute, of: $0) == true || AXHelper.boolAttribute("AXFullScreen", of: $0) == true
+        AXWindow.boolAttribute(kAXMinimizedAttribute, of: $0) == true || AXWindow.boolAttribute("AXFullScreen", of: $0) == true
     }
     var apply: ([WindowFrameChange], AXUIElement) -> Bool = AXHelper.apply
     var mouseDown: () -> Bool = { NSEvent.pressedMouseButtons != 0 }

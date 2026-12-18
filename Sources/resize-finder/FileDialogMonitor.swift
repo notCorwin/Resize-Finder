@@ -3,6 +3,7 @@ import ApplicationServices
 import CoreGraphics
 import Foundation
 import ResizeFinderCore
+import WindowAccess
 
 private let finderBundleID = "com.apple.finder"
 private let panelServiceBundleID = "com.apple.appkit.xpc.openAndSavePanelService"
@@ -63,7 +64,7 @@ final class FileDialogMonitor {
     }
 
     func refreshObserversIfTrusted() {
-        guard isStarted, !isStopped, isEffectivelyEnabled, AXHelper.isTrusted(prompt: false) else { return }
+        guard isStarted, !isStopped, isEffectivelyEnabled, AXWindow.isTrusted(prompt: false) else { return }
         if let app = NSWorkspace.shared.frontmostApplication {
             syncActiveApp(pid: app.processIdentifier, bundleIdentifier: app.bundleIdentifier, scanNow: false)
         }
@@ -73,7 +74,7 @@ final class FileDialogMonitor {
     private func registerWorkspaceObservers() {
         workspaceObservers = [
             AXHelper.observeWorkspace(NSWorkspace.didActivateApplicationNotification) { [weak self] app in
-                guard let self, let app, self.isStarted, !self.isStopped, self.isEffectivelyEnabled, AXHelper.isTrusted(prompt: false) else { return }
+                guard let self, let app, self.isStarted, !self.isStopped, self.isEffectivelyEnabled, AXWindow.isTrusted(prompt: false) else { return }
                 self.pruneClosedPanels()
                 self.pipeline.schedulePrune()
                 self.attachToAllRunningPanelServices(scanNew: true)
@@ -89,7 +90,7 @@ final class FileDialogMonitor {
             },
             AXHelper.observeWorkspace(NSWorkspace.didLaunchApplicationNotification) { [weak self] app in
                 guard let self, app?.bundleIdentifier == panelServiceBundleID, let pid = app?.processIdentifier,
-                      self.isStarted, !self.isStopped, self.isEffectivelyEnabled, AXHelper.isTrusted(prompt: false)
+                      self.isStarted, !self.isStopped, self.isEffectivelyEnabled, AXWindow.isTrusted(prompt: false)
                 else { return }
                 self.attachPanelService(pid: pid, attempt: 0, scanOnAttach: true)
             },
@@ -129,7 +130,7 @@ final class FileDialogMonitor {
             activeAppHandle = makeHandle(pid: pid, isPanelService: false)
         }
         if scanNow, let active = activeAppHandle {
-            if let focused = AXHelper.elementAttribute(kAXFocusedWindowAttribute, of: active.appElement) {
+            if let focused = AXWindow.elementAttribute(kAXFocusedWindowAttribute, of: active.appElement) {
                 enqueueWindowAndSheets(focused, isFromPanelService: false)
             }
             scanAllPanelServiceWindows()
@@ -151,7 +152,7 @@ final class FileDialogMonitor {
     }
 
     private func attachPanelService(pid: pid_t, attempt: Int, scanOnAttach: Bool) {
-        guard isStarted, !isStopped, isEffectivelyEnabled, AXHelper.isTrusted(prompt: false) else { return }
+        guard isStarted, !isStopped, isEffectivelyEnabled, AXWindow.isTrusted(prompt: false) else { return }
         guard panelServiceHandles[pid] == nil else {
             if scanOnAttach, let existing = panelServiceHandles[pid] { scanPanelServiceWindows(existing) }
             return
@@ -177,7 +178,7 @@ final class FileDialogMonitor {
         pendingPanelDiscoveryWorkItem?.cancel()
         let item = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated {
-                guard let self, self.isStarted, !self.isStopped, self.isEffectivelyEnabled, AXHelper.isTrusted(prompt: false) else { return }
+                guard let self, self.isStarted, !self.isStopped, self.isEffectivelyEnabled, AXWindow.isTrusted(prompt: false) else { return }
                 self.pruneClosedPanels()
                 self.attachToAllRunningPanelServices(scanNew: true)
                 self.scanAllPanelServiceWindows()
@@ -196,8 +197,8 @@ final class FileDialogMonitor {
     private func scanPanelServiceWindows(_ handle: AXObserverHandle) {
         let onScreen = AXHelper.windowIDs(forPID: handle.pid, onScreenOnly: true, normalLayerOnly: true)
         guard !onScreen.isEmpty else { return }
-        for window in AXHelper.elementArrayAttribute(kAXWindowsAttribute, of: handle.appElement) {
-            if let wid = AXHelper.windowID(of: window), !onScreen.contains(wid) { continue }
+        for window in AXWindow.elementArrayAttribute(kAXWindowsAttribute, of: handle.appElement) {
+            if let wid = AXWindow.windowID(of: window), !onScreen.contains(wid) { continue }
             enqueueWindowAndSheets(window, isFromPanelService: true)
         }
     }
@@ -243,13 +244,13 @@ final class FileDialogMonitor {
 
     private func enqueueWindowAndSheets(_ window: AXUIElement, isFromPanelService: Bool) {
         enqueue(window, isFromPanelService: isFromPanelService)
-        AXHelper.elementArrayAttribute("AXSheets", of: window).forEach { enqueue($0, isFromPanelService: isFromPanelService) }
+        AXWindow.elementArrayAttribute("AXSheets", of: window).forEach { enqueue($0, isFromPanelService: isFromPanelService) }
     }
 
     private func enqueue(_ element: AXUIElement, isFromPanelService: Bool) {
         pipeline.enqueue(element) { [weak self] in
             guard let self else { return .ignored(title: nil, reason: "stopped", transient: false, rememberIgnored: false) }
-            if let wid = AXHelper.windowID(of: element), !AXHelper.isWindowOnScreen(wid) {
+            if let wid = AXWindow.windowID(of: element), !AXHelper.isWindowOnScreen(wid) {
                 return .ignored(title: nil, reason: "panel window \(wid) is not on-screen yet", transient: true, rememberIgnored: false)
             }
             let snap = AXHelper.fileDialogSnapshot(of: element, isFromPanelService: isFromPanelService)
@@ -258,7 +259,7 @@ final class FileDialogMonitor {
             case .ignored(let reason):
                 return .ignored(title: snap.title, reason: reason, transient: FileDialogClassifier.isTransientlyUnready(snap, classification: result), rememberIgnored: false)
             case .fileDialog(let classifiedIsSheet):
-                let isSheet = classifiedIsSheet || !AXHelper.isAttributeSettable(kAXPositionAttribute, of: element)
+                let isSheet = classifiedIsSheet || !AXWindow.isAttributeSettable(kAXPositionAttribute, of: element)
                 let trimmed = snap.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                 let title = trimmed.isEmpty ? (isSheet ? "文件选择表单" : "文件选择窗口") : trimmed
                 return .matched(title: title, frame: snap.frame, isSheet: isSheet) { screen, current in
@@ -274,11 +275,11 @@ final class FileDialogMonitor {
         for handle in handles {
             let onScreenIDs = AXHelper.windowIDs(forPID: handle.pid, onScreenOnly: true, normalLayerOnly: true)
             onScreenIDs.forEach { visibleKeys.insert(AXHelper.windowIdentityKey(forWindowID: $0)) }
-            for window in AXHelper.elementArrayAttribute(kAXWindowsAttribute, of: handle.appElement) {
+            for window in AXWindow.elementArrayAttribute(kAXWindowsAttribute, of: handle.appElement) {
                 if isElementVisible(window, onScreenIDs: onScreenIDs) {
                     visibleKeys.insert(pipeline.identityKey(of: window))
                 }
-                for sheet in AXHelper.elementArrayAttribute("AXSheets", of: window) {
+                for sheet in AXWindow.elementArrayAttribute("AXSheets", of: window) {
                     if isElementVisible(sheet, onScreenIDs: onScreenIDs) {
                         visibleKeys.insert(pipeline.identityKey(of: sheet))
                     }
@@ -289,10 +290,10 @@ final class FileDialogMonitor {
     }
 
     private func isElementVisible(_ element: AXUIElement, onScreenIDs: Set<CGWindowID>) -> Bool {
-        if let wid = AXHelper.windowID(of: element) {
+        if let wid = AXWindow.windowID(of: element) {
             return onScreenIDs.contains(wid) || AXHelper.isWindowOnScreen(wid)
         }
-        guard let frame = AXHelper.frame(of: element) else { return false }
+        guard let frame = AXWindow.frame(of: element) else { return false }
         return WindowFramePlanner.isReadyFrame(frame)
     }
 }

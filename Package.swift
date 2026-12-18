@@ -1,5 +1,10 @@
 // swift-tools-version: 6.0
+import Foundation
 import PackageDescription
+
+let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().path
+let supportPath = FileManager.default.fileExists(atPath: "\(root)/../Shared/MacSupport/Package.swift")
+    ? "../Shared/MacSupport" : "Vendor/MacSupport"
 
 let package = Package(
     name: "ResizeFinder",
@@ -16,6 +21,7 @@ let package = Package(
             targets: ["resize-finder"]
         ),
     ],
+    dependencies: [.package(path: supportPath)],
     targets: [
         .target(
             name: "ResizeFinderCore",
@@ -23,7 +29,12 @@ let package = Package(
         ),
         .executableTarget(
             name: "resize-finder",
-            dependencies: ["ResizeFinderCore"],
+            dependencies: [
+                "ResizeFinderCore",
+                .product(name: "LoginItems", package: "MacSupport"),
+                .product(name: "SettingsUI", package: "MacSupport"),
+                .product(name: "WindowAccess", package: "MacSupport"),
+            ],
             path: "Sources/resize-finder"
         ),
         .testTarget(

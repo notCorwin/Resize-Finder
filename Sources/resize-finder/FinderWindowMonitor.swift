@@ -3,6 +3,7 @@ import ApplicationServices
 import CoreGraphics
 import Foundation
 import ResizeFinderCore
+import WindowAccess
 
 private let finderBundleIdentifier = "com.apple.finder"
 
@@ -58,7 +59,7 @@ final class FinderWindowMonitor {
     }
 
     var currentStatus: MonitorStatus {
-        MonitorStatus(isTrusted: AXHelper.isTrusted(prompt: false), isAttached: observerHandle != nil, finderPID: observerHandle?.pid)
+        MonitorStatus(isTrusted: AXWindow.isTrusted(prompt: false), isAttached: observerHandle != nil, finderPID: observerHandle?.pid)
     }
 
     func updateConfig(_ newConfig: AppConfig) {
@@ -96,20 +97,16 @@ final class FinderWindowMonitor {
 
     func requestAccessibilityPermission(openSettings: Bool = false) {
         hasPromptedForPermission = true
-        _ = AXHelper.isTrusted(prompt: true)
-        if openSettings { Self.openAccessibilitySettings() }
+        _ = AXWindow.isTrusted(prompt: true)
+        if openSettings { AXWindow.openAccessibilitySettings() }
         ensureTrustedAndAttach()
     }
 
-    static func openAccessibilitySettings() {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") { NSWorkspace.shared.open(url) }
-    }
-
     func listOpenBrowserWindows() -> [OpenFinderWindow] {
-        guard AXHelper.isTrusted(prompt: false), let pid = runningFinderPID() else { return [] }
+        guard AXWindow.isTrusted(prompt: false), let pid = runningFinderPID() else { return [] }
         let appElement = observerHandle?.appElement ?? AXUIElementCreateApplication(pid)
         var seen = Set<UInt64>()
-        return AXHelper.elementArrayAttribute(kAXWindowsAttribute, of: appElement).compactMap { window in
+        return AXWindow.elementArrayAttribute(kAXWindowsAttribute, of: appElement).compactMap { window in
             let id = AXHelper.windowIdentityKey(of: window)
             guard seen.insert(id).inserted else { return nil }
             let snap = AXHelper.snapshot(of: window)
@@ -139,7 +136,7 @@ final class FinderWindowMonitor {
             },
             AXHelper.observeWorkspace(NSWorkspace.didActivateApplicationNotification) { [weak self] app in
                 guard let self, !self.isStopped, app?.bundleIdentifier == finderBundleIdentifier, let pid = app?.processIdentifier else { return }
-                guard AXHelper.isTrusted(prompt: false) else { self.ensureTrustedAndAttach(); return }
+                guard AXWindow.isTrusted(prompt: false) else { self.ensureTrustedAndAttach(); return }
                 if self.observerHandle?.pid != pid {
                     self.attach(to: pid, attempt: 0)
                 } else {
@@ -161,14 +158,14 @@ final class FinderWindowMonitor {
 
     private func ensureTrustedAndAttach() {
         guard !isStopped else { return }
-        if AXHelper.isTrusted(prompt: false) {
+        if AXWindow.isTrusted(prompt: false) {
             permissionTimer?.invalidate(); permissionTimer = nil; didLogMissingPermission = false
             if let pid = runningFinderPID() { attach(to: pid, attempt: 0) }
             fileDialogMonitor.refreshObserversIfTrusted()
             onStatusChange?(currentStatus)
             return
         }
-        if promptIfUntrusted && !hasPromptedForPermission { hasPromptedForPermission = true; _ = AXHelper.isTrusted(prompt: true) }
+        if promptIfUntrusted && !hasPromptedForPermission { hasPromptedForPermission = true; _ = AXWindow.isTrusted(prompt: true) }
         if !didLogMissingPermission {
             didLogMissingPermission = true
             logger.warn("Accessibility permission is not granted yet. Open System Settings -> Privacy & Security -> Accessibility and toggle Resize Finder ON. Polling every \(config.timing.permissionPollIntervalSec)s...")
@@ -183,7 +180,7 @@ final class FinderWindowMonitor {
 
     private func reattachAfterSystemTransition() {
         guard !isStopped else { return }
-        guard AXHelper.isTrusted(prompt: false) else { ensureTrustedAndAttach(); return }
+        guard AXWindow.isTrusted(prompt: false) else { ensureTrustedAndAttach(); return }
         if let pid = runningFinderPID() {
             attach(to: pid, attempt: 0, forceReattach: true, preserveHandled: observerHandle?.pid == pid)
         }
@@ -198,7 +195,7 @@ final class FinderWindowMonitor {
 
     private func scanUnhandledWindows() {
         guard !isStopped, let appElement = observerHandle?.appElement else { return }
-        for window in AXHelper.elementArrayAttribute(kAXWindowsAttribute, of: appElement) {
+        for window in AXWindow.elementArrayAttribute(kAXWindowsAttribute, of: appElement) {
             enqueue(window)
         }
     }
@@ -218,7 +215,7 @@ final class FinderWindowMonitor {
 
     private func attach(to pid: pid_t, attempt: Int, forceReattach: Bool = false, preserveHandled: Bool = false) {
         guard !isStopped else { return }
-        guard AXHelper.isTrusted(prompt: false) else { ensureTrustedAndAttach(); return }
+        guard AXWindow.isTrusted(prompt: false) else { ensureTrustedAndAttach(); return }
         if !forceReattach && observerHandle?.pid == pid { onStatusChange?(currentStatus); return }
 
         let savedIgnored = preserveHandled ? pipeline.ignored : []
@@ -258,7 +255,7 @@ final class FinderWindowMonitor {
 
     private func liveWindowKeys(from appElement: AXUIElement, pid: pid_t) -> Set<UInt64> {
         var keys = Set(AXHelper.windowIDs(forPID: pid, normalLayerOnly: true).map(AXHelper.windowIdentityKey(forWindowID:)))
-        AXHelper.elementArrayAttribute(kAXWindowsAttribute, of: appElement).forEach { keys.insert(pipeline.identityKey(of: $0)) }
+        AXWindow.elementArrayAttribute(kAXWindowsAttribute, of: appElement).forEach { keys.insert(pipeline.identityKey(of: $0)) }
         return keys
     }
 
@@ -280,7 +277,7 @@ final class FinderWindowMonitor {
                 scanUnhandledWindows()
             }
         } else if notification == kAXTitleChangedNotification,
-                  AXHelper.stringAttribute(kAXRoleAttribute, of: element) == kAXWindowRole
+                  AXWindow.stringAttribute(kAXRoleAttribute, of: element) == kAXWindowRole
         {
             enqueue(element)
         }

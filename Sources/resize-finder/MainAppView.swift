@@ -1,7 +1,6 @@
 import ResizeFinderCore
+import SettingsUI
 import SwiftUI
-
-@MainActor private var rowDivider: some View { Divider().padding(.leading, 14) }
 
 struct MainAppView: View {
     @ObservedObject var state: AppState
@@ -12,7 +11,7 @@ struct MainAppView: View {
             if state.hasCompletedOnboarding { SettingsView(state: state) }
             else { OnboardingView(state: state) }
         }
-        .frame(width: 540)
+        .frame(width: SettingsPanel.width)
         .fixedSize(horizontal: false, vertical: true)
         .onHeightChange { onContentHeightChange?($0) }
         .overlay(alignment: .bottom) {
@@ -124,52 +123,45 @@ private struct SettingsView: View {
         let mode = state.config.sizing.mode
         VStack(spacing: 0) {
             if !state.isAccessibilityTrusted {
-                HStack(spacing: 10) {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                    Text("尚未授予辅助功能权限，无法监听 Finder 窗口。").font(.callout).fixedSize(horizontal: false, vertical: true)
-                    Spacer()
+                SettingsPanel.warning("尚未授予辅助功能权限，无法监听 Finder 窗口。") {
                     permissionButtons("请求授权", state: state)
                 }
-                .padding(.horizontal, 14).padding(.vertical, 10)
-                .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.orange.opacity(0.28), lineWidth: 1))
                 .padding(.horizontal, 20).padding(.bottom, 12)
             }
 
             VStack(spacing: 14) {
-                settingsSection {
+                SettingsPanel.section {
                     segmentedRow("尺寸模式", selection: $state.config.sizing.mode, first: ("固定像素", SizingMode.fixed), second: ("屏幕比例", SizingMode.ratio))
-                    rowDivider
-                    settingsRow("目标尺寸") {
+                    SettingsPanel.divider
+                    SettingsPanel.row("目标尺寸") {
                         HStack(spacing: 10) {
                             sizeFieldPair(sizing: $state.config.sizing, mode: mode)
                             resetSizeButton(state: state, mode: mode)
                         }
                         .id(mode)
                     }
-                    rowDivider
-                    toggleRow("包括文件选择窗口", isOn: $state.config.fileDialogs.enabled)
+                    SettingsPanel.divider
+                    SettingsPanel.toggle("包括文件选择窗口", isOn: $state.config.fileDialogs.enabled)
                     if mode == .fixed { openFinderWindowsRows(state: state) }
                 }
 
-                settingsSection {
-                    toggleRow("总是居中 Finder 窗口", isOn: $state.config.placement.alwaysCenter)
+                SettingsPanel.section {
+                    SettingsPanel.toggle("总是居中 Finder 窗口", isOn: $state.config.placement.alwaysCenter)
                 }
 
-                settingsSection {
-                    toggleRow("登录 macOS 时自动在后台启动", isOn: Binding(get: { state.launchAtLoginEnabled }, set: { state.setLaunchAtLogin($0) }))
+                SettingsPanel.section {
+                    SettingsPanel.toggle("登录 macOS 时自动在后台启动", isOn: Binding(get: { state.launchAtLoginEnabled }, set: { state.setLaunchAtLogin($0) }))
                     if let note = state.launchAtLoginStatusNote { cardNoticeRow(note, color: .orange) }
                     if let err = state.saveError { cardNoticeRow("保存配置失败：\(err)", color: .red) }
                 }
             }
             .padding(.horizontal, 20).padding(.bottom, 16)
             Divider()
-            HStack(spacing: 12) {
+            SettingsPanel.footer {
                 Button("退出应用") { state.quitApp() }.buttonStyle(.bordered).controlSize(.regular)
                 Spacer()
                 Button("转入后台运行") { state.hideToBackground() }.buttonStyle(.borderedProminent).controlSize(.regular)
             }
-            .padding(.horizontal, 20).padding(.vertical, 12).background(.bar)
         }
         .padding(.top, 14)
     }
@@ -178,12 +170,6 @@ private struct SettingsView: View {
 // MARK: - Design System Primitives
 
 private extension View {
-    func cardSurface(cornerRadius: CGFloat = 11) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        return background(Color(nsColor: .controlBackgroundColor), in: shape)
-            .overlay(shape.strokeBorder(Color(nsColor: .separatorColor).opacity(0.45), lineWidth: 1))
-    }
-
     @ViewBuilder
     func onValueChange<V: Equatable>(of value: V, perform: @escaping (V) -> Void) -> some View {
         if #available(macOS 14.0, *) {
@@ -211,32 +197,15 @@ private extension View {
     }
 }
 
-@MainActor private func settingsSection<C: View>(@ViewBuilder content: () -> C) -> some View {
-    VStack(spacing: 0, content: content).cardSurface()
-}
-
-@MainActor @ViewBuilder private func settingsRow<C: View>(_ title: String, @ViewBuilder control: () -> C) -> some View {
-    HStack(spacing: 12) {
-        Text(title).font(.body).foregroundStyle(.primary).fixedSize(horizontal: true, vertical: false)
-        Spacer(minLength: 8)
-        control()
-    }
-    .padding(.horizontal, 14).padding(.vertical, 10)
-}
-
-@MainActor @ViewBuilder private func toggleRow(_ title: String, isOn: Binding<Bool>) -> some View {
-    settingsRow(title) { Toggle("", isOn: isOn).toggleStyle(.switch).labelsHidden() }
-}
-
 @MainActor @ViewBuilder private func segmentedRow<T: Hashable>(_ title: String, selection: Binding<T>, first: (String, T), second: (String, T)) -> some View {
-    settingsRow(title) {
+    SettingsPanel.row(title) {
         Picker("", selection: selection) { Text(first.0).tag(first.1); Text(second.0).tag(second.1) }
             .pickerStyle(.segmented).labelsHidden().frame(width: 190)
     }
 }
 
 @MainActor @ViewBuilder private func surfaceCard<C: View>(@ViewBuilder content: () -> C) -> some View {
-    VStack(alignment: .leading, spacing: 6) { content() }.padding(14).frame(maxWidth: .infinity, alignment: .leading).cardSurface()
+    VStack(alignment: .leading, spacing: 6) { content() }.padding(14).frame(maxWidth: .infinity, alignment: .leading).settingsCardSurface()
 }
 
 @MainActor @ViewBuilder private func stepCopy(_ title: String, _ subtitle: String) -> some View {
@@ -247,7 +216,7 @@ private extension View {
 }
 
 @MainActor @ViewBuilder private func cardNoticeRow(_ text: String, color: Color, icon: String? = nil) -> some View {
-    rowDivider
+    SettingsPanel.divider
     HStack {
         if let icon { Image(systemName: icon).foregroundStyle(color) }
         Text(text).foregroundStyle(color); Spacer()
@@ -277,7 +246,7 @@ private extension View {
 
 @MainActor @ViewBuilder private func openFinderWindowsRows(state: AppState) -> some View {
     if !state.isAccessibilityTrusted {
-        rowDivider
+        SettingsPanel.divider
         HStack(spacing: 8) {
             Image(systemName: "macwindow").foregroundStyle(.tertiary)
             Text("授予辅助功能权限后可实时读取已打开的 Finder 窗口").font(.callout).foregroundStyle(.secondary)
@@ -285,7 +254,7 @@ private extension View {
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
     } else if state.openFinderWindowGroups.isEmpty {
-        rowDivider
+        SettingsPanel.divider
         HStack(spacing: 8) {
             Image(systemName: "macwindow").foregroundStyle(.tertiary)
             Text("当前没有已打开的 Finder 窗口").font(.callout).foregroundStyle(.secondary)
@@ -294,7 +263,7 @@ private extension View {
         .padding(.horizontal, 14).padding(.vertical, 10)
     } else {
         ForEach(state.openFinderWindowGroups) { group in
-            rowDivider
+            SettingsPanel.divider
             HStack(spacing: 10) {
                 Image(systemName: "folder.fill")
                     .font(.system(size: 13))

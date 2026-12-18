@@ -1,6 +1,7 @@
 import AppKit
-import Carbon
 import Foundation
+import LoginItems
+import SettingsUI
 import SwiftUI
 
 @MainActor
@@ -32,7 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         setupMainMenu()
         state.monitor.start()
 
-        let loginItem = Self.wasLaunchedAsLoginItem()
+        let loginItem = LoginLaunchReason(event: NSAppleEventManager.shared().currentAppleEvent) == .loginItem
         if startInBackground || (state.hasCompletedOnboarding && state.isAccessibilityTrusted && loginItem) {
             logger.info("Running silently in background (loginItem=\(loginItem), startInBackground=\(startInBackground)).")
             NSApp.setActivationPolicy(.accessory)
@@ -115,9 +116,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self?.resizeWindowToContentHeight(height, animated: true)
         })
         hosting.sizingOptions = []
-        let measuredHeight = hosting.sizeThatFits(in: NSSize(width: 540, height: CGFloat.greatestFiniteMagnitude)).height
+        let measuredHeight = hosting.sizeThatFits(in: NSSize(width: SettingsPanel.width, height: CGFloat.greatestFiniteMagnitude)).height
         let initialHeight = max(200, ceil(measuredHeight))
-        let size = NSSize(width: 540, height: initialHeight)
+        let size = NSSize(width: SettingsPanel.width, height: initialHeight)
         let win = NSWindow(
             contentRect: NSRect(origin: .zero, size: size),
             styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
@@ -134,7 +135,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         win.collectionBehavior = [.managed, .moveToActiveSpace]
         win.delegate = self
         let finalHeight = contentHeight.map { max(200, ceil($0)) } ?? initialHeight
-        win.setContentSize(NSSize(width: 540, height: finalHeight + titlebarHeight))
+        win.setContentSize(NSSize(width: SettingsPanel.width, height: finalHeight + titlebarHeight))
         window = win
         centerWindow(win)
         hasPositionedWindow = true
@@ -147,7 +148,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard let win = window else { return }
         let current = win.frame
         let titlebarHeight = current.height - win.contentLayoutRect.height
-        let targetSize = NSSize(width: 540, height: ceil(contentHeight) + titlebarHeight)
+        let targetSize = NSSize(width: SettingsPanel.width, height: ceil(contentHeight) + titlebarHeight)
         guard abs(current.height - targetSize.height) > 0.5 || abs(current.width - targetSize.width) > 0.5 else { return }
         var originY = current.maxY - targetSize.height
         if let visible = (win.screen ?? NSScreen.main)?.visibleFrame {
@@ -190,13 +191,5 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             ("最小化", #selector(NSWindow.performMiniaturize(_:)), "m"),
         ])
         NSApp.mainMenu = mainMenu
-    }
-
-    private static func wasLaunchedAsLoginItem() -> Bool {
-        guard let event = NSAppleEventManager.shared().currentAppleEvent,
-              event.eventID == AEEventID(kAEOpenApplication),
-              let prop = event.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))
-        else { return false }
-        return prop.enumCodeValue == DescType(keyAELaunchedAsLogInItem)
     }
 }
